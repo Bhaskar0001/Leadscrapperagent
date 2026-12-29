@@ -1,0 +1,675 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lead Engine — 4-Agent Lead Intelligence (UP · UK · HP · HR · PB)</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">LE</div>
+        <div>
+          <div class="brand-title">Lead Engine</div>
+          <div class="brand-sub">4-Agent Open-Source</div>
+        </div>
+      </div>
+
+      <div class="region-pill">UP · UK · HP · HR · PB</div>
+
+      <nav class="nav">
+        <button class="nav-item active" data-tab="overview">
+          <span class="nav-icon">◈</span> Overview
+        </button>
+        <button class="nav-item" data-tab="schools">
+          <span class="nav-icon">🎓</span> Schools (Labs & ERP)
+          <span class="nav-badge badge-indigo" id="navSchoolsCount">0</span>
+        </button>
+        <button class="nav-item" data-tab="business">
+          <span class="nav-icon">🏢</span> Coaching & Business
+          <span class="nav-badge badge-emerald" id="navBizCount">0</span>
+        </button>
+        <button class="nav-item" data-tab="pipeline">
+          <span class="nav-icon">⚡</span> Run 4 Agents
+          <span class="nav-dot" id="navRunDot" hidden></span>
+        </button>
+        <button class="nav-item" data-tab="import">
+          <span class="nav-icon">⇪</span> Import CSV / Add
+        </button>
+        <button class="nav-item" data-tab="trash">
+          <span class="nav-icon">🗑</span> Trash & Dupes
+          <span class="nav-badge badge-muted" id="navTrashCount">0</span>
+        </button>
+        <button class="nav-item" data-tab="backups">
+          <span class="nav-icon">💾</span> Backups & Data
+        </button>
+        <button class="nav-item" data-tab="settings">
+          <span class="nav-icon">⚙</span> Settings & Keys
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="btn btn-primary btn-block btn-sm" onclick="exportCsv('school')">
+          ↓ Schools CSV
+        </button>
+        <button class="btn btn-outline btn-block btn-sm" onclick="exportCsv('business')">
+          ↓ Coaching & Biz CSV
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main">
+      <!-- Topbar -->
+      <header class="topbar">
+        <div>
+          <h1 id="pageTitle">Overview</h1>
+          <p class="subtitle" id="pageSubtitle">Real-time 4-agent lead discovery, validation & pitch dashboard</p>
+        </div>
+        <div class="topbar-actions">
+          <div id="liveRunBanner" class="live-pill" hidden>
+            <span class="pulse"></span>
+            <span id="liveRunText">Running Agent 1…</span>
+          </div>
+          <button class="btn btn-ghost btn-sm" onclick="refreshAll()" title="Refresh data">↻ Refresh</button>
+          <button class="btn btn-primary btn-sm" onclick="switchTab('pipeline')">+ Run Agents</button>
+        </div>
+      </header>
+
+      <!-- ── OVERVIEW TAB ─────────────────────────────────────────── -->
+      <section class="tab-panel active" id="tab-overview">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Clean Verified Leads</div>
+            <div class="kpi-value" id="kpiClean">0</div>
+            <div class="kpi-meta"><span id="kpiHot">0</span> HOT · <span id="kpiValid">0</span> Valid · <span id="kpiPartial">0</span> Partial</div>
+          </div>
+          <div class="kpi-card kpi-indigo">
+            <div class="kpi-label">Schools Track (Separate)</div>
+            <div class="kpi-value" id="kpiSchools">0</div>
+            <div class="kpi-meta"><span id="kpiSchoolsNoRob">0</span> missing Robotics · <span id="kpiSchoolsNoErp">0</span> missing ERP</div>
+          </div>
+          <div class="kpi-card kpi-emerald">
+            <div class="kpi-label">Coaching & Small Biz</div>
+            <div class="kpi-value" id="kpiBiz">0</div>
+            <div class="kpi-meta"><span id="kpiOfflineCoach">0</span> pure offline coaching · <span id="kpiBizHot">0</span> HOT</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Reachable Contacts</div>
+            <div class="kpi-value" id="kpiMobiles">0</div>
+            <div class="kpi-meta">Valid mobiles · <span id="kpiEmails">0</span> MX emails · <span id="kpiDm">0</span> Principal/Owner · <span id="kpiTrash">0</span> trash</div>
+          </div>
+        </div>
+
+        <!-- 4 Agent Status Strip -->
+        <div class="card">
+          <div class="card-head">
+            <h2>Your 4-Agent Pipeline (V2)</h2>
+            <div class="head-actions">
+              <button class="btn btn-sm btn-emerald" onclick="discoverWebsites('all', 25)">🔎 Find Missing Sites (ddgs)</button>
+              <button class="btn btn-sm btn-outline" onclick="runSingleAgent('enrich_all', true)">Re-Verify All</button>
+              <button class="btn btn-sm btn-primary" onclick="switchTab('pipeline')">Launch New Scrape</button>
+            </div>
+          </div>
+          <div id="v2EngineStrip" class="stage-pills" style="margin-bottom:14px"></div>
+          <div class="agents-strip">
+            <div class="agent-box">
+              <div class="agent-num">AGENT 1</div>
+              <div class="agent-name">Scout / Extractor</div>
+              <div class="agent-desc">Pulls UP, UK, HP, HR, PB leads via free OpenStreetMap Overpass, optional API keys, or CSV upload.</div>
+            </div>
+            <div class="agent-arrow">→</div>
+            <div class="agent-box">
+              <div class="agent-num">AGENT 2</div>
+              <div class="agent-name">Validator / Cleaner</div>
+              <div class="agent-desc">Kills dummy names/phones, verifies 10-digit Indian mobiles, email DNS MX, live sites & removes dupes.</div>
+            </div>
+            <div class="agent-arrow">→</div>
+            <div class="agent-box">
+              <div class="agent-num">AGENT 3</div>
+              <div class="agent-name">Verifier / Gap Analyst</div>
+              <div class="agent-desc">Crawls live sites to backfill phones/emails & checks Robotics Lab, Coding, ERP, LMS & attendance gaps.</div>
+            </div>
+            <div class="agent-arrow">→</div>
+            <div class="agent-box">
+              <div class="agent-num">AGENT 4</div>
+              <div class="agent-name">Compiler / Exporter</div>
+              <div class="agent-desc">Scores conversion (0–100), tiers HOT/WARM/COLD & builds separate Schools & Business CSV sheets.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <!-- State Coverage -->
+          <div class="card">
+            <div class="card-head">
+              <h2>State Coverage (Clean Leads)</h2>
+              <span class="muted small">Strictly 5 North Indian states</span>
+            </div>
+            <div id="stateBars" class="state-bars"></div>
+          </div>
+
+          <!-- Quick Separate Exports -->
+          <div class="card">
+            <div class="card-head">
+              <h2>Clean CSV Exports (Excel Ready)</h2>
+              <label class="checkbox-inline small">
+                <input type="checkbox" id="minimalCsvToggle" /> Compact sheet (11 core cols)
+              </label>
+            </div>
+            <div class="export-cards">
+              <div class="export-tile">
+                <div>
+                  <div class="export-title">🎓 Schools Sheet (Separate)</div>
+                  <div class="export-desc">Includes Board, Robotics/STEM Lab, Coding Curriculum, Computer Lab, Science Lab, ERP & tailored pitch.</div>
+                </div>
+                <button class="btn btn-primary btn-sm" onclick="exportCsv('school')">Download</button>
+              </div>
+              <div class="export-tile">
+                <div>
+                  <div class="export-title">🏢 Coaching & Small Business</div>
+                  <div class="export-desc">Pure offline coaching, gyms, clinics, factories, offices, salons, retail & hotels with attendance/ERP pitch.</div>
+                </div>
+                <button class="btn btn-emerald btn-sm" onclick="exportCsv('business')">Download</button>
+              </div>
+              <div class="export-tile">
+                <div>
+                  <div class="export-title">📦 All Clean Leads Combined</div>
+                  <div class="export-desc">Everything valid & partial across all 5 states (excludes duplicates & dummy trash).</div>
+                </div>
+                <button class="btn btn-outline btn-sm" onclick="exportCsv('all')">Download</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── SCHOOLS TAB (ALWAYS SEPARATE) ────────────────────────── -->
+      <section class="tab-panel" id="tab-schools">
+        <div class="filter-bar">
+          <input type="search" id="schoolSearch" class="input" placeholder="Search school name, city, phone, pitch…" oninput="debouncedLoad('schools')" />
+          <select id="schoolState" class="select" onchange="loadLeads('schools', 0)">
+            <option value="">All 5 States</option>
+            <option value="UP">UP — Uttar Pradesh</option>
+            <option value="UK">UK — Uttarakhand</option>
+            <option value="HP">HP — Himachal Pradesh</option>
+            <option value="HR">HR — Haryana</option>
+            <option value="PB">PB — Punjab</option>
+          </select>
+          <select id="schoolTier" class="select" onchange="loadLeads('schools', 0)">
+            <option value="">All Tiers</option>
+            <option value="HOT">🔥 HOT (70–100)</option>
+            <option value="WARM">WARM (45–69)</option>
+            <option value="COLD">COLD (0–44)</option>
+          </select>
+          <select id="schoolValidation" class="select" onchange="loadLeads('schools', 0)">
+            <option value="">Valid + Partial</option>
+            <option value="VALID">VALID Only (Mobile/Email)</option>
+            <option value="PARTIAL">PARTIAL Only</option>
+          </select>
+          <button class="btn btn-emerald btn-sm" onclick="discoverWebsites('school', 20)">🔎 Find School Sites</button>
+          <button class="btn btn-primary btn-sm" onclick="exportCsv('school', true)">↓ Export Schools CSV</button>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Score</th>
+                  <th>School & Location</th>
+                  <th>Contact</th>
+                  <th>Website</th>
+                  <th>Labs / Robotics / ERP</th>
+                  <th>What to Pitch & Build</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="schoolsTbody"></tbody>
+            </table>
+          </div>
+          <div class="table-footer" id="schoolsPager"></div>
+        </div>
+      </section>
+
+      <!-- ── COACHING & SMALL BUSINESS TAB ────────────────────────── -->
+      <section class="tab-panel" id="tab-business">
+        <div class="filter-bar">
+          <input type="search" id="bizSearch" class="input" placeholder="Search coaching, gym, clinic, hotel, city…" oninput="debouncedLoad('business')" />
+          <select id="bizState" class="select" onchange="loadLeads('business', 0)">
+            <option value="">All 5 States</option>
+            <option value="UP">UP — Uttar Pradesh</option>
+            <option value="UK">UK — Uttarakhand</option>
+            <option value="HP">HP — Himachal Pradesh</option>
+            <option value="HR">HR — Haryana</option>
+            <option value="PB">PB — Punjab</option>
+          </select>
+          <select id="bizCategory" class="select" onchange="loadLeads('business', 0)">
+            <option value="">All Categories</option>
+            <option value="coaching">Offline Coaching & Tuition</option>
+            <option value="gym">Gyms, Fitness & Yoga</option>
+            <option value="clinic">Clinics, Diagnostics & Hospitals</option>
+            <option value="office_factory">Offices, Factories & Warehouses</option>
+            <option value="salon_retail">Salons, Spas & Retail</option>
+            <option value="hotel_pg">Hotels, PGs & Hostels</option>
+          </select>
+          <select id="bizTier" class="select" onchange="loadLeads('business', 0)">
+            <option value="">All Tiers</option>
+            <option value="HOT">🔥 HOT (70–100)</option>
+            <option value="WARM">WARM (45–69)</option>
+            <option value="COLD">COLD (0–44)</option>
+          </select>
+          <button class="btn btn-emerald btn-sm" onclick="exportCsv('business', true)">↓ Export Biz CSV</button>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Score</th>
+                  <th>Business & Location</th>
+                  <th>Category</th>
+                  <th>Contact</th>
+                  <th>Software / Online Gap</th>
+                  <th>What to Pitch & Build</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="businessTbody"></tbody>
+            </table>
+          </div>
+          <div class="table-footer" id="businessPager"></div>
+        </div>
+      </section>
+
+      <!-- ── RUN 4 AGENTS TAB ─────────────────────────────────────── -->
+      <section class="tab-panel" id="tab-pipeline">
+        <div class="two-col-wide">
+          <div class="card">
+            <div class="card-head">
+              <h2>Launch 4-Agent Lead Run</h2>
+              <span class="badge-soft">Free OSM Open Data Ready</span>
+            </div>
+
+            <div class="form-group">
+              <label class="label">1. Select Target States (Only UP, UK, HP, HR, PB)</label>
+              <div class="chip-grid" id="runStateChips"></div>
+            </div>
+
+            <div class="form-group">
+              <label class="label">2. Cities (Optional — leave empty to scan top 2 hubs per selected state)</label>
+              <div class="chip-grid city-scroll" id="runCityChips"></div>
+            </div>
+
+            <div class="form-group">
+              <label class="label">3. Categories to Extract</label>
+              <div class="chip-grid" id="runCategoryChips"></div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label class="label">Max leads per city / category</label>
+                <input type="number" id="runMaxLeads" class="input" value="35" min="5" max="200" />
+              </div>
+              <div class="form-group">
+                <label class="label">Optional API Keys</label>
+                <div class="inline-checks">
+                  <label class="checkbox-inline"><input type="checkbox" id="runUseGoogle" checked /> Google Places <span id="keyHintGoogle" class="muted small"></span></label>
+                  <label class="checkbox-inline"><input type="checkbox" id="runUseSerper" checked /> Serper <span id="keyHintSerper" class="muted small"></span></label>
+                </div>
+              </div>
+            </div>
+
+            <div class="btn-row">
+              <button class="btn btn-primary" id="btnStartFullRun" onclick="startFullRun()">⚡ Launch Full 5-Agent Pipeline</button>
+              <button class="btn btn-emerald btn-sm" onclick="discoverWebsites('all', 25)">🔎 Find Missing Sites (ddgs)</button>
+              <button class="btn btn-outline btn-sm" onclick="runSingleAgent('validator', false)">Agent 2 (Validate)</button>
+              <button class="btn btn-outline btn-sm" onclick="runSingleAgent('verifier', false)">Agent 3 (Verify)</button>
+              <button class="btn btn-outline btn-sm" onclick="runSingleAgent('compiler', false)">Agent 4 (Score)</button>
+              <button class="btn btn-outline btn-sm" onclick="runSingleAgent('analyst', false)">Agent 5 (AI Analyst)</button>
+            </div>
+            <div class="muted small" style="margin-top:10px">
+              <strong>Safe & Additive:</strong> Every scrape auto-saves a backup first and only appends new leads — existing data is never deleted.
+            </div>
+          </div>
+
+          <!-- Progress + Recent Runs -->
+          <div class="card">
+            <div class="card-head">
+              <h2>Pipeline Status & Progress</h2>
+              <span class="muted small" id="runProgressLabel">Idle</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="runProgressBar" style="width:0%"></div>
+            </div>
+            <div class="stage-pills" id="stagePills">
+              <span data-stage="scout">1. Scout</span>
+              <span data-stage="validator">2. Validator</span>
+              <span data-stage="verifier">3. Verifier</span>
+              <span data-stage="compiler">4. Compiler</span>
+              <span data-stage="analyst">5. AI Analyst</span>
+            </div>
+            <div style="border-top:1px solid var(--border);padding-top:12px;margin-bottom:14px">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                <strong style="font-size:12.5px">Daily Auto-Hunt (Additive)</strong>
+                <label class="checkbox-inline small"><input type="checkbox" id="schedEnabled" onchange="saveSchedule()" /> Enable</label>
+              </div>
+              <div class="form-row" style="margin-bottom:8px">
+                <input type="time" id="schedTime" class="input" value="09:30" />
+                <input type="number" id="schedMax" class="input" value="20" min="5" max="100" title="Max leads per run" />
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <span class="muted small" id="schedNextRun">Off</span>
+                <button class="btn btn-outline btn-sm" onclick="saveSchedule()">Save Schedule</button>
+              </div>
+            </div>
+            <h3 class="mini-head">Recent Runs</h3>
+            <div id="recentRunsList" class="runs-list"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Live Agent Logs</h2>
+            <button class="btn btn-ghost btn-sm" onclick="loadLogs()">↻ Refresh Logs</button>
+          </div>
+          <div class="log-console" id="agentLogConsole">
+            <div class="muted">No logs yet. Launch a run or import a CSV to watch Agents 1–4 in action.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── IMPORT CSV / ADD LEAD TAB ────────────────────────────── -->
+      <section class="tab-panel" id="tab-import">
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h2>Upload Raw CSV (Any Source)</h2>
+            </div>
+            <p class="muted small" style="margin-bottom:14px">
+              Export raw leads from public directories or Google Maps lists and drop the CSV here.
+              Headers like <code>Name</code>, <code>Phone</code>, <code>Email</code>, <code>Address</code>, <code>Website</code>, <code>State</code>, <code>Category</code> are auto-detected.
+              Out-of-region rows (outside UP, UK, HP, HR, PB) are filtered out automatically.
+            </p>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="label">Default State (if missing in CSV)</label>
+                <select id="importState" class="select">
+                  <option value="UP">UP — Uttar Pradesh</option>
+                  <option value="UK">UK — Uttarakhand</option>
+                  <option value="HP">HP — Himachal Pradesh</option>
+                  <option value="HR">HR — Haryana</option>
+                  <option value="PB">PB — Punjab</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="label">Default Category</label>
+                <select id="importCategory" class="select">
+                  <option value="school">Schools (Labs & ERP)</option>
+                  <option value="coaching">Offline Coaching & Tuition</option>
+                  <option value="gym">Gyms, Fitness & Yoga</option>
+                  <option value="clinic">Clinics, Diagnostics & Hospitals</option>
+                  <option value="office_factory">Offices, Factories & Warehouses</option>
+                  <option value="salon_retail">Salons, Spas & Retail</option>
+                  <option value="hotel_pg">Hotels, PGs & Hostels</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group">
+              <input type="file" id="importFile" accept=".csv" class="input" />
+            </div>
+            <label class="checkbox-inline" style="margin-bottom:14px">
+              <input type="checkbox" id="importAutoEnrich" checked /> Automatically run Agents 2 → 3 → 4 after upload
+            </label>
+            <button class="btn btn-primary" onclick="uploadCsv()">⇪ Upload & Clean CSV</button>
+            <div id="importResult" class="result-box" hidden></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h2>Add Single Lead Manually</h2></div>
+            <div class="form-group">
+              <label class="label">Business / School Name *</label>
+              <input id="manName" class="input" placeholder="e.g. Greenfield Public School" />
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="label">State *</label>
+                <select id="manState" class="select">
+                  <option value="UP">UP</option>
+                  <option value="UK">UK</option>
+                  <option value="HP">HP</option>
+                  <option value="HR">HR</option>
+                  <option value="PB">PB</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="label">City *</label>
+                <input id="manCity" class="input" placeholder="e.g. Dehradun" />
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="label">Category</label>
+                <select id="manCategory" class="select">
+                  <option value="school">School</option>
+                  <option value="coaching">Offline Coaching</option>
+                  <option value="gym">Gym / Fitness</option>
+                  <option value="clinic">Clinic / Lab</option>
+                  <option value="office_factory">Office / Factory</option>
+                  <option value="salon_retail">Salon / Retail</option>
+                  <option value="hotel_pg">Hotel / PG</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="label">Mobile</label>
+                <input id="manMobile" class="input" placeholder="+91 98XXXXXXXX" />
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="label">Email</label>
+                <input id="manEmail" class="input" placeholder="principal@school.in" />
+              </div>
+              <div class="form-group">
+                <label class="label">Website</label>
+                <input id="manWebsite" class="input" placeholder="https://example.in" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="label">Address</label>
+              <input id="manAddress" class="input" placeholder="Street, area, pincode" />
+            </div>
+            <button class="btn btn-emerald" onclick="addManualLead()">+ Add & Verify Lead</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── TRASH & DUPLICATES TAB ───────────────────────────────── -->
+      <section class="tab-panel" id="tab-trash">
+        <div class="filter-bar">
+          <input type="search" id="trashSearch" class="input" placeholder="Search filtered trash / duplicates…" oninput="debouncedLoad('trash')" />
+          <button class="btn btn-danger btn-sm" onclick="purgeTrash()">Purge All Trash Permanently</button>
+        </div>
+        <div class="card table-card">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>State / City</th>
+                  <th>Category</th>
+                  <th>Original Mobile / Email</th>
+                  <th>Reason Killed</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="trashTbody"></tbody>
+            </table>
+          </div>
+          <div class="table-footer" id="trashPager"></div>
+        </div>
+      </section>
+
+      <!-- ── BACKUPS & DATA-ONLY TAB ──────────────────────────────── -->
+      <section class="tab-panel" id="tab-backups">
+        <div class="card" style="background:var(--emerald-soft);border-color:#a7f3d0">
+          <div style="font-weight:700;color:#065f46;margin-bottom:2px">Safe & Additive Data Guarantee</div>
+          <div class="small" style="color:#065f46">
+            New scrapes <strong>never delete old leads</strong> — new results are added on top, and duplicates merge missing contact details instead of wiping records.
+            An automatic backup snapshot is saved before every new scrape or trash purge.
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h2>Download Data-Only Exports</h2>
+              <button class="btn btn-primary btn-sm" onclick="createBackupNow()">+ Create Snapshot Now</button>
+            </div>
+            <div class="export-cards">
+              <div class="export-tile">
+                <div>
+                  <div class="export-title">📄 Full Data-Only JSON</div>
+                  <div class="export-desc">Every lead, phone, email, principal, lab check, pitch & note — clean portable data with zero logs.</div>
+                </div>
+                <button class="btn btn-primary btn-sm" onclick="downloadDataJson()">Download JSON</button>
+              </div>
+              <div class="export-tile">
+                <div>
+                  <div class="export-title">🎓 Schools Data-Only CSV</div>
+                  <div class="export-desc">K-12 schools with Robotics/Labs/ERP/Disclosure/Decision Maker & WhatsApp opener.</div>
+                </div>
+                <button class="btn btn-outline btn-sm" onclick="exportCsv('school')">CSV</button>
+              </div>
+              <div class="export-tile">
+                <div>
+                  <div class="export-title">🏢 Coaching & Small Biz CSV</div>
+                  <div class="export-desc">Offline coaching & small businesses with gaps & outreach copy.</div>
+                </div>
+                <button class="btn btn-outline btn-sm" onclick="exportCsv('business')">CSV</button>
+              </div>
+              <div class="export-tile">
+                <div>
+                  <div class="export-title">🗄 All Leads (Including Trash) CSV</div>
+                  <div class="export-desc">Full archive of every row ever collected for auditing.</div>
+                </div>
+                <button class="btn btn-outline btn-sm" onclick="exportAllWithTrashCsv()">CSV</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h2>Restore Backup (Additive Merge)</h2></div>
+            <p class="muted small" style="margin-bottom:12px">
+              Upload any previously downloaded <code>lead_engine_data_only.json</code> file. Existing leads are kept untouched — only missing leads are added back (and a pre-restore backup is saved automatically).
+            </p>
+            <div class="form-group">
+              <input type="file" id="restoreJsonFile" accept=".json" class="input" style="width:100%" />
+            </div>
+            <button class="btn btn-emerald" onclick="restoreJsonBackup()">⇪ Restore & Merge Data</button>
+            <div id="restoreResult" class="result-box" hidden></div>
+          </div>
+        </div>
+
+        <div class="card table-card">
+          <div class="card-head" style="padding:16px 18px 0">
+            <h2>Saved Backup Snapshots (Auto + Manual)</h2>
+            <button class="btn btn-ghost btn-sm" onclick="loadBackups()">↻ Refresh</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Filename</th>
+                  <th>Type</th>
+                  <th>Size</th>
+                  <th>Created (UTC)</th>
+                  <th>Download</th>
+                </tr>
+              </thead>
+              <tbody id="backupsTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── SETTINGS TAB ─────────────────────────────────────────── -->
+      <section class="tab-panel" id="tab-settings">
+        <div class="card" style="max-width:780px">
+          <div class="card-head">
+            <h2>Optional Free-Tier API Keys & Crawler Settings</h2>
+            <span class="badge-soft">Stored locally in SQLite only</span>
+          </div>
+          <p class="muted small" style="margin-bottom:18px">
+            The system works <strong>100% free out of the box</strong> using OpenStreetMap Overpass API + direct official website crawling.
+            If you want even higher Indian phone-number coverage, paste a free-tier API key below — never shared anywhere outside your PC.
+          </p>
+          <div class="form-group">
+            <label class="label">Google Places API Key (optional — monthly free tier) <span id="setGoogleStatus" class="muted small"></span></label>
+            <input type="password" id="setGoogleKey" class="input" placeholder="Paste key to enable (leave blank to keep unchanged)" />
+          </div>
+          <div class="form-group">
+            <label class="label">Serper.dev API Key (optional — 2,500 free Google Maps/Search queries) <span id="setSerperStatus" class="muted small"></span></label>
+            <input type="password" id="setSerperKey" class="input" placeholder="Paste key to enable (leave blank to keep unchanged)" />
+          </div>
+          <div class="form-group">
+            <label class="label">Gemini API Key — Free Tier (optional, powers Agent 5 AI Analyst) <span id="setGeminiStatus" class="muted small"></span></label>
+            <input type="password" id="setGeminiKey" class="input" placeholder="Paste Google AI Studio key (zero RAM overhead!)" />
+          </div>
+          <div class="form-group">
+            <label class="label">Groq API Key — Free Tier (optional alternative for Agent 5 AI Analyst) <span id="setGroqStatus" class="muted small"></span></label>
+            <input type="password" id="setGroqKey" class="input" placeholder="Paste Groq key (Llama 3.3 70B free tier)" />
+          </div>
+          <div class="form-group">
+            <label class="label">UI Password (optional — set before sharing via <code>share_phone.bat</code> Cloudflare Tunnel) <span id="setPwStatus" class="muted small"></span></label>
+            <input type="password" id="setUiPassword" class="input" placeholder="Leave blank for no login on localhost" />
+          </div>
+          <div class="form-group">
+            <label class="label">Custom Overpass Mirror URL (optional)</label>
+            <input type="text" id="setOverpassUrl" class="input" placeholder="Leave blank to auto-rotate public mirrors" />
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="label">Default Max Leads per Query</label>
+              <input type="number" id="setMaxLeads" class="input" min="5" max="200" />
+            </div>
+            <div class="form-group">
+              <label class="label">Website Crawl Timeout (seconds)</label>
+              <input type="number" id="setTimeout" class="input" min="3" max="20" />
+            </div>
+          </div>
+          <div class="inline-checks" style="margin-bottom:18px">
+            <label class="checkbox-inline"><input type="checkbox" id="setCheckMx" /> Verify Email DNS MX Records (Agent 2)</label>
+            <label class="checkbox-inline"><input type="checkbox" id="setCrawlSites" /> Crawl Official Websites for Contacts & Lab/ERP Gaps (Agent 3)</label>
+            <label class="checkbox-inline"><input type="checkbox" id="setDdgs" /> Auto-Discover Missing Websites via free <code>ddgs</code> (Agent 1)</label>
+          </div>
+          <button class="btn btn-primary" onclick="saveSettings()">Save Settings</button>
+          <span id="settingsSavedMsg" class="small" style="margin-left:12px;color:#059669;font-weight:600" hidden>Saved ✓</span>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Lead Detail Slide-Over Drawer -->
+  <div class="drawer-backdrop" id="drawerBackdrop" onclick="closeDrawer()"></div>
+  <aside class="drawer" id="leadDrawer">
+    <div class="drawer-head">
+      <div>
+        <div class="drawer-tier" id="drTierBadge">HOT · 82</div>
+        <h2 id="drName">Lead Name</h2>
+        <div class="muted small" id="drSub">State · City · Category</div>
+      </div>
+      <button class="btn btn-ghost btn-sm" onclick="closeDrawer()">✕</button>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+  </aside>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
