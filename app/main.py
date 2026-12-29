@@ -15,7 +15,8 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app.agents.compiler import compute_score, generate_csv
+from app.agents.compiler import compute_score, generate_csv, generate_outcomes_csv
+from app.agents.modeling import fit_track_model, get_model_status, match_lead_for_outcome
 from app.agents.scout import import_csv_leads, normalize_name, normalize_state
 from app.backups import (
     create_backup,
@@ -23,6 +24,17 @@ from app.backups import (
     list_backups,
     resolve_backup_path,
     restore_json_additive,
+)
+from app.compliance import (
+    VALID_CONSENT,
+    VALID_NCPR,
+    add_suppression,
+    delete_suppression,
+    evaluate_outreach_ready,
+    get_suppression_sets,
+    import_dnd_csv,
+    list_suppression,
+    refresh_all_compliance,
 )
 from app.config import CATEGORIES, TARGET_STATES
 from app.database import (
@@ -36,6 +48,7 @@ from app.database import (
     utc_now,
 )
 from app.pipeline import start_discover_websites_async, start_full_pipeline_async, start_single_agent_async
+from app.reports import build_branded_audit_pdf
 from app.scheduler import apply_schedule_from_settings, start_scheduler, stop_scheduler
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -115,6 +128,30 @@ class LeadPatch(BaseModel):
     email: str | None = None
     website: str | None = None
     validation_status: str | None = None
+    ncpr_status: str | None = None
+    consent_basis: str | None = None
+    opt_out: bool | None = None
+
+
+class OutcomeCreate(BaseModel):
+    lead_id: int
+    channel: str = "whatsapp"
+    sent_at: str | None = None
+    replied_at: str | None = None
+    reply_sentiment: str = ""
+    meeting_booked: bool = False
+    deal_status: str = "OPEN"
+    deal_value_inr: float = 0.0
+    lost_reason: str = ""
+    notes: str = ""
+
+
+class SuppressionCreate(BaseModel):
+    phone: str = ""
+    email: str = ""
+    domain: str = ""
+    reason: str = "opt_out"
+    source: str = "manual"
 
 
 class ManualLead(BaseModel):
@@ -199,11 +236,24 @@ def get_config() -> dict[str, Any]:
             "ddgs": _has_pkg("ddgs"),
             "phonenumbers": _has_pkg("phonenumbers"),
             "email_validator": _has_pkg("email_validator"),
+            "disposable_domains": _has_pkg("disposable_email_domains"),
             "rapidfuzz": _has_pkg("rapidfuzz"),
+            "jellyfish": _has_pkg("jellyfish"),
+            "scrapy": _has_pkg("scrapy"),
+            "trafilatura": _has_pkg("trafilatura"),
+            "extruct": _has_pkg("extruct"),
+            "pdfplumber": _has_pkg("pdfplumber"),
+            "python_whois": _has_pkg("whois"),
+            "geopy": _has_pkg("geopy"),
+            "scikit_learn": _has_pkg("sklearn"),
+            "ollama": _has_pkg("ollama"),
+            "reportlab": _has_pkg("reportlab"),
+            "datasette": _has_pkg("datasette"),
             "playwright": _has_pkg("playwright"),
             "pypdf": _has_pkg("pypdf"),
             "apscheduler": _has_pkg("apscheduler"),
         },
+        "datasette_url": "http://127.0.0.1:8766",
     }
 
 
@@ -275,6 +325,10 @@ def get_overview() -> dict[str, Any]:
             "SELECT outreach_status, COUNT(*) c FROM leads WHERE validation_status != 'TRASH' GROUP BY outreach_status"
         ).fetchall()
         funnel = {r["outreach_status"]: r["c"] for r in funnel_rows}
+        outreach_ready_cnt = conn.execute("SELECT COUNT(*) c FROM leads WHERE outreach_ready = 1 AND validation_status != 'TRASH'").fetchone()["c"]
+        supp_cnt = conn.execute("SELECT COUNT(*) c FROM suppression_list").fetchone()["c"]
+        outcomes_cnt = conn.execute("SELECT COUNT(*) c FROM outcomes").fetchone()["c"]
+        model_status = get_model_status()
 
         return {
             "total": total,
@@ -289,6 +343,10 @@ def get_overview() -> dict[str, Any]:
             "valid_emails": emails,
             "decision_makers": decision_makers,
             "disclosures": disclosures,
+            "outreach_ready": outreach_ready_cnt,
+            "suppressed_count": supp_cnt,
+            "outcomes_count": outcomes_cnt,
+            "model_status": model_status,
             "funnel": funnel,
             "schools": {
                 "clean": schools_clean,
@@ -415,10 +473,25 @@ def patch_lead(lead_id: int, body: LeadPatch) -> dict[str, Any]:
                 else:
                     merged = dict(row)
                     merged.update(updates)
-                    score, tier = compute_score(merged)
+                    score, tier, mode, prob = compute_score(merged)
                     updates["lead_score"] = score
                     updates["priority_tier"] = tier
+                    updates["score_mode"] = mode
+                    updates["score_probability"] = prob
                     updates["trash_reason"] = ""
+        if body.ncpr_status is not None and body.ncpr_status.upper() in VALID_NCPR:
+            updates["ncpr_status"] = body.ncpr_status.upper()
+        if body.consent_basis is not None and body.consent_basis.upper() in VALID_CONSENT:
+            updates["consent_basis"] = body.consent_basis.upper()
+        if body.opt_out is not None:
+            updates["opt_out"] = 1 if body.opt_out else 0
+
+        if any(k in updates for k in ("ncpr_status", "consent_basis", "opt_out", "validation_status")):
+            merged = dict(row)
+            merged.update(updates)
+            supp = get_suppression_sets(conn)
+            ready, _ = evaluate_outreach_ready(merged, supp)
+            updates["outreach_ready"] = ready
 
         if updates:
             updates["updated_at"] = utc_now()
@@ -666,6 +739,164 @@ def lead_audit_report(lead_id: int) -> HTMLResponse:
 </body>
 </html>"""
     return HTMLResponse(content=page)
+
+
+@app.get("/api/leads/{lead_id}/audit-pdf")
+def lead_audit_pdf(lead_id: int) -> Response:
+    conn = get_conn()
+    try:
+        r = conn.execute("SELECT * FROM leads WHERE id=?", (lead_id,)).fetchone()
+        if not r:
+            raise HTTPException(status_code=404, detail="Lead not found")
+        ev = [dict(x) for x in conn.execute("SELECT * FROM signal_evidence WHERE lead_id=?", (lead_id,)).fetchall()]
+        pr = [dict(x) for x in conn.execute("SELECT * FROM field_provenance WHERE lead_id=?", (lead_id,)).fetchall()]
+    finally:
+        conn.close()
+    pdf_bytes = build_branded_audit_pdf(dict(r), ev, pr)
+    safe_name = "".join(c for c in (r["name"] or "lead") if c.isalnum() or c in ("-", "_"))[:40]
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="audit_{safe_name}.pdf"'},
+    )
+
+
+@app.get("/api/leads/{lead_id}/evidence")
+def lead_evidence(lead_id: int) -> dict[str, Any]:
+    conn = get_conn()
+    try:
+        ev = [dict(x) for x in conn.execute("SELECT * FROM signal_evidence WHERE lead_id=? ORDER BY signal_name", (lead_id,)).fetchall()]
+        pr = [dict(x) for x in conn.execute("SELECT * FROM field_provenance WHERE lead_id=? ORDER BY field_name", (lead_id,)).fetchall()]
+        outs = [dict(x) for x in conn.execute("SELECT * FROM outcomes WHERE lead_id=? ORDER BY id DESC", (lead_id,)).fetchall()]
+        return {"signal_evidence": ev, "field_provenance": pr, "outcomes": outs}
+    finally:
+        conn.close()
+
+
+# ── Outcomes Loop (Real Conversion Measurement) ───────────────────────────────
+
+@app.get("/api/outcomes")
+def list_outcomes(limit: int = Query(100, ge=1, le=500)) -> list[dict[str, Any]]:
+    conn = get_conn()
+    try:
+        rows = conn.execute(
+            """
+            SELECT o.*, l.name AS lead_name, l.city, l.state, l.track
+            FROM outcomes o
+            JOIN leads l ON l.id = o.lead_id
+            ORDER BY o.id DESC LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+@app.post("/api/outcomes")
+def create_outcome(body: OutcomeCreate) -> dict[str, Any]:
+    conn = get_conn()
+    try:
+        lead = conn.execute("SELECT id, outreach_status FROM leads WHERE id=?", (body.lead_id,)).fetchone()
+        if not lead:
+            raise HTTPException(status_code=404, detail="Lead not found")
+        now = utc_now()
+        cur = conn.execute(
+            """
+            INSERT INTO outcomes (
+                lead_id, channel, sent_at, replied_at, reply_sentiment,
+                meeting_booked, deal_status, deal_value_inr, lost_reason, notes, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                body.lead_id,
+                body.channel,
+                body.sent_at or now,
+                body.replied_at or "",
+                body.reply_sentiment,
+                1 if body.meeting_booked else 0,
+                body.deal_status.upper(),
+                float(body.deal_value_inr or 0.0),
+                body.lost_reason,
+                body.notes,
+                now,
+            ),
+        )
+        # Sync outreach_status cleanly
+        new_st = "WON" if body.deal_status.upper() == "WON" else (
+            "INTERESTED" if body.meeting_booked else (
+                "CONTACTED" if not body.replied_at else "FOLLOW_UP"
+            )
+        )
+        conn.execute("UPDATE leads SET outreach_status=?, updated_at=? WHERE id=?", (new_st, now, body.lead_id))
+        conn.commit()
+        return {"id": int(cur.lastrowid), "outreach_status": new_st}
+    finally:
+        conn.close()
+
+
+@app.get("/api/outcomes/match")
+def outcome_match(name: str = Query(""), city: str = Query(""), phone: str = Query("")) -> dict[str, Any]:
+    hit = match_lead_for_outcome(name=name, city=city, phone=phone)
+    return {"match": hit}
+
+
+@app.get("/api/export/outcomes-csv")
+def export_outcomes_csv() -> Response:
+    filename, text, count = generate_outcomes_csv()
+    return Response(
+        content=text.encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', "X-Row-Count": str(count)},
+    )
+
+
+# ── Fitted Logistic Regression Model Status & Retrain ─────────────────────────
+
+@app.get("/api/model/status")
+def model_status_api() -> dict[str, Any]:
+    return get_model_status()
+
+
+@app.post("/api/model/fit/{track}")
+def model_fit_api(track: str) -> dict[str, Any]:
+    try:
+        return fit_track_model(track)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+# ── Compliance Gate: Suppression List & NCPR/DND Import ───────────────────────
+
+@app.get("/api/compliance/suppression")
+def api_list_suppression() -> list[dict[str, Any]]:
+    return list_suppression()
+
+
+@app.post("/api/compliance/suppression")
+def api_add_suppression(body: SuppressionCreate) -> dict[str, Any]:
+    try:
+        item = add_suppression(phone=body.phone, email=body.email, domain=body.domain, reason=body.reason, source=body.source)
+        return item
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.delete("/api/compliance/suppression/{supp_id}")
+def api_del_suppression(supp_id: int) -> dict[str, Any]:
+    ok = delete_suppression(supp_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Entry not found")
+    refresh_all_compliance()
+    return {"deleted": supp_id}
+
+
+@app.post("/api/compliance/import-dnd-csv")
+async def api_import_dnd_csv(file: UploadFile = File(...)) -> dict[str, Any]:
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Empty CSV")
+    return import_dnd_csv(raw)
 
 
 # ── Pipeline Runs & Agent Logs ────────────────────────────────────────────────

@@ -43,12 +43,18 @@
           <span class="nav-icon">🗑</span> Trash & Dupes
           <span class="nav-badge badge-muted" id="navTrashCount">0</span>
         </button>
+        <button class="nav-item" data-tab="compliance">
+          <span class="nav-icon">🛡</span> Outcomes & Compliance
+        </button>
         <button class="nav-item" data-tab="backups">
           <span class="nav-icon">💾</span> Backups & Data
         </button>
         <button class="nav-item" data-tab="settings">
           <span class="nav-icon">⚙</span> Settings & Keys
         </button>
+        <a class="nav-item" href="http://127.0.0.1:8766" target="_blank" style="text-decoration:none" title="Run start_datasette.bat first">
+          <span class="nav-icon">🔍</span> Browse DB (Datasette)
+        </a>
       </nav>
 
       <div class="sidebar-footer">
@@ -511,6 +517,93 @@
             </table>
           </div>
           <div class="table-footer" id="trashPager"></div>
+        </div>
+      </section>
+
+      <!-- ── OUTCOMES, CALIBRATION & COMPLIANCE TAB ───────────────── -->
+      <section class="tab-panel" id="tab-compliance">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Logged Outcomes</div>
+            <div class="kpi-value" id="kpiOutcomes">0</div>
+            <div class="kpi-meta">Real reply / meeting / deal rows</div>
+          </div>
+          <div class="kpi-card kpi-indigo">
+            <div class="kpi-label">School Scoring Mode</div>
+            <div class="kpi-value" style="font-size:17px;margin:10px 0 6px" id="kpiSchoolModel">heuristic, not calibrated</div>
+            <div class="kpi-meta" id="kpiSchoolModelMeta">0 / 30 outcomes</div>
+          </div>
+          <div class="kpi-card kpi-emerald">
+            <div class="kpi-label">Business Scoring Mode</div>
+            <div class="kpi-value" style="font-size:17px;margin:10px 0 6px" id="kpiBizModel">heuristic, not calibrated</div>
+            <div class="kpi-meta" id="kpiBizModelMeta">0 / 30 outcomes</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Outreach Ready / Suppressed</div>
+            <div class="kpi-value" id="kpiOutreachReady">0</div>
+            <div class="kpi-meta"><span id="kpiSuppressed">0</span> on suppression list</div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h2>Calibration & Outcome Export</h2>
+              <button class="btn btn-outline btn-sm" onclick="exportOutcomesCsv()">↓ Outcomes Joined CSV</button>
+            </div>
+            <p class="muted small" style="margin-bottom:12px">
+              Scoring stays honestly labeled <code>heuristic, not calibrated</code> until at least <strong>30 real outcomes</strong> are logged per track.
+              Then click Fit Model to train calibrated Logistic Regression (isotonic) on a 25% holdout split and view real ROC-AUC & Brier score.
+            </p>
+            <div class="btn-row">
+              <button class="btn btn-primary btn-sm" onclick="fitModel('school')">Fit School Model</button>
+              <button class="btn btn-emerald btn-sm" onclick="fitModel('business')">Fit Business Model</button>
+            </div>
+            <div id="modelFitResult" class="result-box" hidden></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h2>NCPR / DND & Suppression Gate</h2></div>
+            <p class="muted small" style="margin-bottom:10px">
+              TRAI NCPR has no free public bulk API. Leads default to <code>UNKNOWN</code> until verified via an imported DND CSV.
+              Every CSV export automatically excludes opted-out & suppressed contacts.
+            </p>
+            <div class="form-row" style="margin-bottom:8px">
+              <input id="suppPhone" class="input" placeholder="Phone (+91...)" />
+              <input id="suppEmail" class="input" placeholder="Email or domain" />
+            </div>
+            <div class="btn-row" style="margin-bottom:12px">
+              <button class="btn btn-danger btn-sm" onclick="addSuppressionEntry()">+ Add to Suppression List</button>
+            </div>
+            <div class="form-group">
+              <label class="label">Import Official / User DND CSV</label>
+              <div style="display:flex;gap:8px">
+                <input type="file" id="dndCsvFile" accept=".csv" class="input" style="flex:1" />
+                <button class="btn btn-outline btn-sm" onclick="uploadDndCsv()">Import</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card table-card">
+            <div class="card-head" style="padding:14px 16px 0"><h2>Recent Logged Outcomes</h2></div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Lead</th><th>Channel</th><th>Replied</th><th>Meeting</th><th>Deal</th><th>INR</th></tr></thead>
+                <tbody id="outcomesTbody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card table-card">
+            <div class="card-head" style="padding:14px 16px 0"><h2>Suppression List</h2></div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Phone / Email / Domain</th><th>Reason</th><th>Action</th></tr></thead>
+                <tbody id="suppTbody"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </section>
 

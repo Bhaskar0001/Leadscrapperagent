@@ -1,0 +1,652 @@
+[
+  {
+    "name": "Shivalik Public School",
+    "raw_phone": "+91 9811223341",
+    "raw_email": "principal@shivalik.edu.in",
+    "raw_url": "https://shivalik.edu.in",
+    "text": "Principal: Dr. Rajesh Sharma welcomes all parents.",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Doon Valley Academy",
+    "raw_phone": "9876501122",
+    "raw_email": "info@doonvalley.in",
+    "raw_url": "https://www.doonvalley.in",
+    "text": "Mrs. Kavita Rawat, Principal leads the campus.",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Greenfield Senior Secondary",
+    "raw_phone": "09837011223",
+    "raw_email": "office@greenfield.org",
+    "raw_url": "https://greenfield.org",
+    "text": "Director: Mr. Anil Verma oversees academics.",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Himalayan Public School",
+    "raw_phone": "+91-9412011223",
+    "raw_email": "contact@himalayanps.in",
+    "raw_url": "http://himalayanps.in",
+    "text": "Name of the Principal: Ms. Sunita Negi",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Apex Coaching Noida",
+    "raw_phone": "9990011223",
+    "raw_email": "admissions@apexnoida.in",
+    "raw_url": "https://apexnoida.in",
+    "text": "Founder: Mr. Vikram Mehta teaches Physics.",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Sutlej Convent School",
+    "raw_phone": "9814011224",
+    "raw_email": "hello@sutlejconvent.in",
+    "raw_url": "https://sutlejconvent.in",
+    "text": "Principal: Fr. Thomas Mathew",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Haryana Vidya Mandir",
+    "raw_phone": "9812011225",
+    "raw_email": "admin@hvmkarnal.in",
+    "raw_url": "https://hvmkarnal.in",
+    "text": "Dr. Neeru Gupta, Principal",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Shimla Heritage School",
+    "raw_phone": "9418011226",
+    "raw_email": "mail@shimlaheritage.in",
+    "raw_url": "https://shimlaheritage.in",
+    "text": "Principal: Smt. Asha Thakur",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Ganga International Roorkee",
+    "raw_phone": "9760011227",
+    "raw_email": "desk@gangaintl.in",
+    "raw_url": "https://gangaintl.in",
+    "text": "Principal: Prof. Harish Joshi",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Model Town Fitness Ludhiana",
+    "raw_phone": "9872011228",
+    "raw_email": "team@mtfitness.in",
+    "raw_url": "https://mtfitness.in",
+    "text": "Owner: Mr. Gurpreet Singh",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "CareWell Clinic Gurugram",
+    "raw_phone": "9810011229",
+    "raw_email": "care@carewellggn.in",
+    "raw_url": "https://carewellggn.in",
+    "text": "Director: Dr. Meera Kapoor",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Varanasi Public Academy",
+    "raw_phone": "9415011230",
+    "raw_email": "vpa@varanasipa.in",
+    "raw_url": "https://varanasipa.in",
+    "text": "Principal: Mr. Ashok Tiwari",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Kangra Scholars School",
+    "raw_phone": "9816011231",
+    "raw_email": "info@kangrascholars.in",
+    "raw_url": "https://kangrascholars.in",
+    "text": "Principal: Mrs. Rekha Katoch",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Amritsar Science Classes",
+    "raw_phone": "9876111232",
+    "raw_email": "join@asrscience.in",
+    "raw_url": "https://asrscience.in",
+    "text": "Director: Mr. Manpreet Gill",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Lucknow Modern Convent",
+    "raw_phone": "9415211233",
+    "raw_email": "lmc@lucknowmodern.in",
+    "raw_url": "https://lucknowmodern.in",
+    "text": "Dr. S.K. Mishra, Principal",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Panipat Industrial Works",
+    "raw_phone": "9813011234",
+    "raw_email": "hr@panipatworks.in",
+    "raw_url": "https://panipatworks.in",
+    "text": "Director: Mr. Ramesh Hooda",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Solan Pinewood School",
+    "raw_phone": "9817011235",
+    "raw_email": "pinewood@solanps.in",
+    "raw_url": "https://solanps.in",
+    "text": "Principal: Ms. Priya Sood",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Haridwar Rishi School",
+    "raw_phone": "9411011236",
+    "raw_email": "rishi@haridwarps.in",
+    "raw_url": "https://haridwarps.in",
+    "text": "Principal: Shri Devendra Bhatt",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Jalandhar Bright Coaching",
+    "raw_phone": "9814111237",
+    "raw_email": "bright@jalcoach.in",
+    "raw_url": "https://jalcoach.in",
+    "text": "Founder: Mr. Rohit Arora",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Meerut Global School",
+    "raw_phone": "9761011238",
+    "raw_email": "global@meerutgs.in",
+    "raw_url": "https://meerutgs.in",
+    "text": "Mrs. Anju Tyagi, Principal",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Fake School 1",
+    "raw_phone": "9999999999",
+    "raw_email": "foo@mailinator.com",
+    "raw_url": "https://www.justdial.com/xyz",
+    "text": "Welcome to our school page.",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": false,
+      "official_site": false,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Fake School 2",
+    "raw_phone": "1234567890",
+    "raw_email": "test@yopmail.com",
+    "raw_url": "https://www.facebook.com/fakeschool",
+    "text": "Best school in city contact office.",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": false,
+      "official_site": false,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Fake School 3",
+    "raw_phone": "0000000000",
+    "raw_email": "bad-email@",
+    "raw_url": "https://www.shiksha.com/school",
+    "text": "Admission open for session.",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": false,
+      "official_site": false,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Fake School 4",
+    "raw_phone": "98765",
+    "raw_email": "logo@site.png",
+    "raw_url": "https://www.instagram.com/abc",
+    "text": "Quality education for kids.",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": false,
+      "official_site": false,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Fake School 5",
+    "raw_phone": "1111111111",
+    "raw_email": "noreply@school.in",
+    "raw_url": "https://www.indiamart.com/item",
+    "text": "Call school office desk.",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": false,
+      "official_site": false,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Fake School 6",
+    "raw_phone": "9876543210",
+    "raw_email": "demo@tempmail.com",
+    "raw_url": "https://collegedunia.com/abc",
+    "text": "Facilities include playground.",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": false,
+      "official_site": false,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Fake School 7",
+    "raw_phone": "5551234567",
+    "raw_email": "admin@10minutemail.com",
+    "raw_url": "https://maps.google.com/?q=1",
+    "text": "Top ranked institute.",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": false,
+      "official_site": false,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Fake School 8",
+    "raw_phone": "6666666666",
+    "raw_email": "hello@guerrillamail.com",
+    "raw_url": "https://wa.me/919999999999",
+    "text": "About our history and vision.",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": false,
+      "official_site": false,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Fake School 9",
+    "raw_phone": "8888888888",
+    "raw_email": "fake@example.com",
+    "raw_url": "",
+    "text": "No website listed yet.",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": false,
+      "official_site": false,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Fake School 10",
+    "raw_phone": "",
+    "raw_email": "info@trashmail.com",
+    "raw_url": "https://www.edustoke.com/x",
+    "text": "School timings 8am to 2pm.",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": false,
+      "official_site": false,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Old Doon School A",
+    "raw_phone": "0135-2745678",
+    "raw_email": "contact@olddoon-a.in",
+    "raw_url": "https://olddoon-a.in",
+    "text": "Established 1954 in Dehradun.",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Old Doon School B",
+    "raw_phone": "01352654321",
+    "raw_email": "mail@olddoon-b.org",
+    "raw_url": "https://olddoon-b.org",
+    "text": "Campus spread over 5 acres.",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Noida Heritage C",
+    "raw_phone": "0120-2415050",
+    "raw_email": "info@noidahc.in",
+    "raw_url": "https://noidahc.in",
+    "text": "CBSE affiliated school.",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Lucknow Inter D",
+    "raw_phone": "0522-2234567",
+    "raw_email": "desk@lkointerd.in",
+    "raw_url": "https://lkointerd.in",
+    "text": "Morning assembly at 7:45 AM.",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Shimla Convent E",
+    "raw_phone": "0177-2658901",
+    "raw_email": "office@shimlaconvente.in",
+    "raw_url": "https://shimlaconvente.in",
+    "text": "Library has 12000 books.",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Ambala Public F",
+    "raw_phone": "0171-2643210",
+    "raw_email": "apf@ambalaps.in",
+    "raw_url": "https://ambalaps.in",
+    "text": "Sports day every November.",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Patiala Model G",
+    "raw_phone": "0175-2219876",
+    "raw_email": "pmg@patialamodel.in",
+    "raw_url": "https://patialamodel.in",
+    "text": "Smart classrooms enabled.",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Karnal Academy H",
+    "raw_phone": "0184-2256789",
+    "raw_email": "info@karnalacad.in",
+    "raw_url": "https://karnalacad.in",
+    "text": "Computer lab available.",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Roorkee School I",
+    "raw_phone": "01332-271234",
+    "raw_email": "desk@roorkeei.in",
+    "raw_url": "https://roorkeei.in",
+    "text": "Transport routes cover city.",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Mohali School J",
+    "raw_phone": "0172-2223456",
+    "raw_email": "admin@mohalij.in",
+    "raw_url": "https://mohalij.in",
+    "text": "Science fair winner.",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Edge 1",
+    "raw_phone": "+919871234560",
+    "raw_email": "",
+    "raw_url": "https://edge1school.in",
+    "text": "Principal: Dr. Alok Kumar",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": false,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Edge 2",
+    "raw_phone": "09811198765",
+    "raw_email": "x@yopmail.com",
+    "raw_url": "",
+    "text": "Office desk message",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": false,
+      "official_site": false,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Edge 3",
+    "raw_phone": "919999123456",
+    "raw_email": "real@edge3.edu.in",
+    "raw_url": "https://facebook.com/edge3",
+    "text": "Admissions team",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": false,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Edge 4",
+    "raw_phone": "",
+    "raw_email": "real@edge4.org",
+    "raw_url": "https://edge4.org",
+    "text": "Director: Mrs. Ritu Jain",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Edge 5",
+    "raw_phone": "7011223344",
+    "raw_email": "",
+    "raw_url": "http://edge5gym.in",
+    "text": "Call owner anytime",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": false,
+      "official_site": true,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Edge 6",
+    "raw_phone": "6395114363",
+    "raw_email": "test@example.com",
+    "raw_url": "https://edge6.com",
+    "text": "Principal: Mr. K.P. Rao",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": false,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Edge 7",
+    "raw_phone": "0001112223",
+    "raw_email": "good@edge7.in",
+    "raw_url": "https://edge7.in",
+    "text": "No name here",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Edge 8",
+    "raw_phone": "8123456789",
+    "raw_email": "good@edge8.co.in",
+    "raw_url": "https://www.justdial.com/edge8",
+    "text": "Founded 2010",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": false,
+      "has_dm": false
+    }
+  },
+  {
+    "name": "Edge 9",
+    "raw_phone": "9000000000",
+    "raw_email": "",
+    "raw_url": "https://edge9.in",
+    "text": "Principal: Smt. Geeta Pant",
+    "labels": {
+      "valid_phone": false,
+      "valid_email": false,
+      "official_site": true,
+      "has_dm": true
+    }
+  },
+  {
+    "name": "Edge 10",
+    "raw_phone": "7895001122",
+    "raw_email": "valid@edge10.in",
+    "raw_url": "https://edge10.in",
+    "text": "Dr. Mohit Sinha, Principal",
+    "labels": {
+      "valid_phone": true,
+      "valid_email": true,
+      "official_site": true,
+      "has_dm": true
+    }
+  }
+]

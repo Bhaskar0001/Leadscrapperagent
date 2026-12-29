@@ -1,13 +1,44 @@
-fastapi>=0.115.0
-uvicorn>=0.32.0
-httpx>=0.27.0
-beautifulsoup4>=4.12.0
-dnspython>=2.6.0
-python-multipart>=0.0.12
-ddgs>=9.0.0
-phonenumbers>=8.13.0
-email-validator>=2.2.0
-rapidfuzz>=3.9.0
-playwright>=1.50.0
-pypdf>=5.0.0
-apscheduler>=3.10.0
+# Lead Engine V4 — Pinned Free Open-Source Dependencies (Windows / Python 3.15)
+# Verified against PyPI on 2026-12-29.
+# Skipped: python-Wappalyzer (GPL-3.0, abandoned), enthec/webappanalyzer (GPL-3.0), whoisit (unspecified license).
+# Optional omitted for RAM/size: camelot-py (MIT; use pdfplumber as primary table extractor).
+
+# Web API & Server
+fastapi==0.170.1            # MIT
+uvicorn==0.58.0             # BSD-3-Clause
+httpx==0.29.0               # BSD-3-Clause
+beautifulsoup4==4.15.0      # MIT
+python-multipart==0.0.37    # Apache-2.0
+
+# Discovery & Geo
+ddgs==9.16.3                # MIT
+geopy==2.5.0                # MIT
+
+# Contact Validation & Hygiene
+phonenumbers==9.0.46        # Apache-2.0
+email-validator==2.4.0      # Unlicense (permissive public domain)
+dnspython==2.9.2            # ISC (MIT/BSD equivalent; required by email-validator)
+disposable-email-domains==0.0.308  # MIT
+
+# Fuzzy & Phonetic Deduplication
+rapidfuzz==4.0.1            # MIT
+jellyfish==1.3.0            # MIT
+
+# Polite Crawling & Extraction
+scrapy==2.20.0              # BSD-3-Clause
+scrapy-playwright==0.0.48   # BSD-3-Clause
+playwright==1.66.1          # Apache-2.0
+trafilatura==2.4.0          # Apache-2.0
+extruct==0.18.0             # BSD-3-Clause
+pdfplumber==0.11.11         # MIT
+pypdf==7.4.2                # BSD-3-Clause
+python-whois==0.9.6         # MIT
+
+# Analysis, Modeling & AI
+scikit-learn==1.10.0        # BSD-3-Clause
+ollama==0.6.5               # MIT
+
+# Reporting, Browsing & Scheduling
+reportlab==5.2.0            # BSD-3-Clause
+datasette==0.65.7           # Apache-2.0
+apscheduler==3.11.4         # MIT

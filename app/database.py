@@ -128,13 +128,23 @@ def init_db() -> None:
             );
             """
         )
-        # Seamless V2/V3 schema migrations (preserves ALL existing leads!)
+        # Seamless V2/V3/V4 schema migrations (preserves ALL existing rows!)
         v2_columns = [
             ("phone_type", "TEXT DEFAULT ''"),
+            ("phone_carrier", "TEXT DEFAULT ''"),
+            ("phone_score", "REAL DEFAULT 0.0"),
+            ("email_score", "REAL DEFAULT 0.0"),
+            ("smtp_status", "TEXT DEFAULT 'MISSING'"),
+            ("phonetic_key", "TEXT DEFAULT ''"),
             ("website_discovered_via", "TEXT DEFAULT ''"),
             ("affiliation_no", "TEXT DEFAULT ''"),
             ("tech_stack", "TEXT DEFAULT ''"),
             ("site_audit_summary", "TEXT DEFAULT ''"),
+            ("ssl_cert_error", "TEXT DEFAULT ''"),
+            ("domain_age_days", "INTEGER"),
+            ("domain_created_at", "TEXT DEFAULT ''"),
+            ("geocoded_via", "TEXT DEFAULT ''"),
+            ("structured_data_json", "TEXT DEFAULT '{}'"),
             ("whatsapp_opener", "TEXT DEFAULT ''"),
             ("email_subject", "TEXT DEFAULT ''"),
             ("email_draft", "TEXT DEFAULT ''"),
@@ -146,6 +156,23 @@ def init_db() -> None:
             ("ai_tier", "TEXT DEFAULT ''"),
             ("ai_provider", "TEXT DEFAULT ''"),
             ("follow_up_date", "TEXT DEFAULT ''"),
+            # Tri-state signals: YES | NO | UNKNOWN (only confirmed NO with URL gets scored!)
+            ("sig_computer_lab", "TEXT DEFAULT 'UNKNOWN'"),
+            ("sig_science_lab", "TEXT DEFAULT 'UNKNOWN'"),
+            ("sig_robotics_lab", "TEXT DEFAULT 'UNKNOWN'"),
+            ("sig_coding_curriculum", "TEXT DEFAULT 'UNKNOWN'"),
+            ("sig_smart_class", "TEXT DEFAULT 'UNKNOWN'"),
+            ("sig_erp_software", "TEXT DEFAULT 'UNKNOWN'"),
+            ("sig_lms_online", "TEXT DEFAULT 'UNKNOWN'"),
+            ("sig_attendance_system", "TEXT DEFAULT 'UNKNOWN'"),
+            # Scoring & calibration honesty metadata
+            ("score_mode", "TEXT DEFAULT 'heuristic, not calibrated'"),
+            ("score_probability", "REAL"),
+            # Compliance gate
+            ("ncpr_status", "TEXT DEFAULT 'UNKNOWN'"),
+            ("consent_basis", "TEXT DEFAULT 'NONE'"),
+            ("opt_out", "INTEGER DEFAULT 0"),
+            ("outreach_ready", "INTEGER DEFAULT 0"),
         ]
         existing_cols = {
             r["name"] for r in conn.execute("PRAGMA table_info(leads)").fetchall()
@@ -154,20 +181,114 @@ def init_db() -> None:
             if col_name not in existing_cols:
                 conn.execute(f"ALTER TABLE leads ADD COLUMN {col_name} {col_def}")
 
+        # V4 new tables (all additive — zero data deleted)
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS signal_evidence (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                lead_id INTEGER NOT NULL,
+                signal_name TEXT NOT NULL,
+                value TEXT NOT NULL,
+                source_url TEXT DEFAULT '',
+                evidence_snippet TEXT DEFAULT '',
+                checked_at TEXT NOT NULL,
+                FOREIGN KEY (lead_id) REFERENCES leads(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_sig_ev_lead ON signal_evidence(lead_id);
+
+            CREATE TABLE IF NOT EXISTS field_provenance (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                lead_id INTEGER NOT NULL,
+                field_name TEXT NOT NULL,
+                field_value TEXT DEFAULT '',
+                source TEXT NOT NULL,
+                confidence REAL NOT NULL DEFAULT 0.5,
+                source_url TEXT DEFAULT '',
+                recorded_at TEXT NOT NULL,
+                FOREIGN KEY (lead_id) REFERENCES leads(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_prov_lead ON field_provenance(lead_id);
+
+            CREATE TABLE IF NOT EXISTS outcomes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                lead_id INTEGER NOT NULL,
+                channel TEXT NOT NULL DEFAULT 'whatsapp',
+                sent_at TEXT,
+                replied_at TEXT,
+                reply_sentiment TEXT DEFAULT '',
+                meeting_booked INTEGER DEFAULT 0,
+                deal_status TEXT DEFAULT 'OPEN',
+                deal_value_inr REAL DEFAULT 0.0,
+                lost_reason TEXT DEFAULT '',
+                notes TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (lead_id) REFERENCES leads(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_outcomes_lead ON outcomes(lead_id);
+
+            CREATE TABLE IF NOT EXISTS suppression_list (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                phone_e164 TEXT DEFAULT '',
+                email TEXT DEFAULT '',
+                domain TEXT DEFAULT '',
+                reason TEXT DEFAULT 'opt_out',
+                source TEXT DEFAULT 'manual',
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_supp_phone ON suppression_list(phone_e164);
+            CREATE INDEX IF NOT EXISTS idx_supp_email ON suppression_list(email);
+
+            CREATE TABLE IF NOT EXISTS model_runs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                track TEXT NOT NULL,
+                trained_at TEXT NOT NULL,
+                n_samples INTEGER NOT NULL,
+                n_positive INTEGER NOT NULL,
+                roc_auc REAL,
+                brier_score REAL,
+                active INTEGER DEFAULT 0,
+                model_path TEXT DEFAULT '',
+                notes TEXT DEFAULT ''
+            );
+            """
+        )
+
+        # Backfill V4 honest defaults on pre-existing rows (non-destructive)
+        conn.execute(
+            """
+            UPDATE leads SET
+                phone_score = CASE WHEN mobile_valid = 1 THEN 1.0 WHEN mobile_reason = 'landline_only' THEN 0.5 ELSE 0.0 END,
+                email_score = CASE WHEN email_valid = 1 THEN 0.8 ELSE 0.0 END
+            WHERE phone_score IS NULL OR (phone_score = 0.0 AND mobile_valid = 1)
+            """
+        )
+        conn.execute(
+            """
+            UPDATE leads SET score_mode = 'heuristic, not calibrated'
+            WHERE score_mode IS NULL OR score_mode = ''
+            """
+        )
+
         defaults = {
             "google_places_api_key": "",
             "serper_api_key": "",
             "gemini_api_key": "",
             "groq_api_key": "",
+            "ollama_enabled": "true",
+            "ollama_model": "qwen2.5:1.5b",
             "ui_password": "",
             "overpass_url": "",
             "max_leads_per_query": "60",
             "crawl_timeout_sec": "8",
             "default_states": json.dumps(["UP", "UK", "HP", "HR", "PB"]),
             "check_dns_mx": "true",
+            "check_smtp_probe": "true",
             "crawl_websites": "true",
+            "use_scrapy_crawler": "true",
             "use_ddgs_discovery": "true",
             "use_webtech_audit": "true",
+            "use_nominatim_geocode": "false",
+            "use_whois_lookup": "true",
             "schedule_enabled": "false",
             "schedule_time": "09:30",
             "schedule_states": json.dumps(["UP", "UK", "HP", "HR", "PB"]),
@@ -293,3 +414,50 @@ def update_run(
 
 def row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
     return dict(row)
+
+
+def record_provenance(
+    conn: sqlite3.Connection,
+    lead_id: int,
+    field_name: str,
+    field_value: str,
+    source: str,
+    confidence: float,
+    source_url: str = "",
+) -> None:
+    """Append/upsert latest field provenance record."""
+    if not field_value:
+        return
+    conn.execute(
+        "DELETE FROM field_provenance WHERE lead_id=? AND field_name=?",
+        (lead_id, field_name),
+    )
+    conn.execute(
+        """
+        INSERT INTO field_provenance (lead_id, field_name, field_value, source, confidence, source_url, recorded_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (lead_id, field_name, str(field_value)[:400], source, max(0.0, min(1.0, float(confidence))), source_url[:400], utc_now()),
+    )
+
+
+def record_signal_evidence(
+    conn: sqlite3.Connection,
+    lead_id: int,
+    signal_name: str,
+    value: str,
+    source_url: str = "",
+    snippet: str = "",
+) -> None:
+    """Record tri-state signal evidence (enforces URL when confirmed NO/YES)."""
+    conn.execute(
+        "DELETE FROM signal_evidence WHERE lead_id=? AND signal_name=?",
+        (lead_id, signal_name),
+    )
+    conn.execute(
+        """
+        INSERT INTO signal_evidence (lead_id, signal_name, value, source_url, evidence_snippet, checked_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (lead_id, signal_name, value, source_url[:400], snippet[:500], utc_now()),
+    )

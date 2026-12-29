@@ -23,6 +23,7 @@ const TAB_META = {
   pipeline: ["Run 5 Agents", "Additive runs in UP, UK, HP, Haryana & Punjab (never deletes old data) + Daily Auto-Hunt"],
   import: ["Import CSV / Add Lead", "Upload raw CSVs from any source or add a single lead — Agents 2–5 clean & pitch it"],
   trash: ["Trash & Duplicates", "Leads killed by Agent 2 (dummy names/phones, duplicates, no valid contact)"],
+  compliance: ["Outcomes, Calibration & Compliance", "Track real replies/deals, fit calibrated scoring (30+ outcomes/track) & manage NCPR/DND suppression list"],
   backups: ["Backups & Data-Only Exports", "Safe additive storage, auto-snapshots before every scrape, JSON/DB/CSV download & restore"],
   settings: ["Settings & Optional API Keys", "100% free open-source by default — add optional free-tier AI/search keys or phone-access password"],
 };
@@ -73,6 +74,7 @@ function switchTab(tab) {
   if (tab === "business") loadLeads("business", state.pagers.business);
   if (tab === "trash") loadLeads("trash", state.pagers.trash);
   if (tab === "pipeline") { loadRuns(); loadLogs(); loadSchedule(); }
+  if (tab === "compliance") loadCompliance();
   if (tab === "backups") loadBackups();
   if (tab === "settings") loadSettings();
   if (tab === "overview") loadOverview();
@@ -92,13 +94,22 @@ async function loadConfig() {
   const engEl = document.getElementById("v2EngineStrip");
   if (engEl && state.config.engines) {
     const labels = [
-      ["ddgs", "ddgs Search"],
+      ["ddgs", "ddgs"],
       ["phonenumbers", "libphonenumber"],
       ["email_validator", "email-validator"],
+      ["disposable_domains", "disposable-list"],
       ["rapidfuzz", "RapidFuzz"],
+      ["jellyfish", "jellyfish"],
+      ["scrapy", "Scrapy"],
+      ["trafilatura", "trafilatura"],
+      ["extruct", "extruct"],
+      ["pdfplumber", "pdfplumber"],
+      ["python_whois", "whois"],
+      ["scikit_learn", "scikit-learn"],
+      ["ollama", "Ollama"],
+      ["reportlab", "ReportLab"],
+      ["datasette", "Datasette"],
       ["playwright", "Playwright"],
-      ["pypdf", "Disclosure PDF"],
-      ["apscheduler", "Auto-Scheduler"],
     ];
     engEl.innerHTML = labels.map(([k, lbl]) =>
       `<span class="${state.config.engines[k] ? "done" : ""}">${state.config.engines[k] ? "✓" : "○"} ${lbl}</span>`
@@ -412,8 +423,44 @@ function openDrawer(id) {
       <div class="muted small" style="margin-top:4px"><strong>Details:</strong> ${esc(r.details || "—")}</div>
       <div class="btn-row" style="margin-top:10px">
         ${waHref ? `<a class="btn btn-emerald btn-sm" href="${waHref}" target="_blank">Open WhatsApp</a>` : ""}
-        <a class="btn btn-primary btn-sm" href="${API_BASE}/api/leads/${r.id}/audit-report" target="_blank">Audit Report (PDF)</a>
+        <a class="btn btn-primary btn-sm" href="${API_BASE}/api/leads/${r.id}/audit-pdf" target="_blank">Branded PDF</a>
+        <a class="btn btn-outline btn-sm" href="${API_BASE}/api/leads/${r.id}/audit-report" target="_blank">HTML Audit</a>
         <button class="btn btn-outline btn-sm" onclick="copyPitch()">Copy Pitch</button>
+      </div>
+      <div class="muted small" style="margin-top:8px">
+        <strong>Scores:</strong> phone=${Number(r.phone_score || 0).toFixed(2)} (${esc(r.phone_carrier || r.phone_type || "—")}) · email=${Number(r.email_score || 0).toFixed(2)} (${esc(r.smtp_status || "—")}) · <code>${esc(r.score_mode || "heuristic, not calibrated")}</code><br/>
+        <strong>Compliance:</strong> NCPR=${esc(r.ncpr_status || "UNKNOWN")} · Consent=${esc(r.consent_basis || "NONE")} · <strong>${r.outreach_ready ? "OUTREACH_READY" : "REVIEW_REQUIRED"}</strong>
+        ${r.ssl_cert_error ? `<br/><span style="color:#dc2626"><strong>SSL Cert Error:</strong> ${esc(r.ssl_cert_error)}</span>` : ""}
+        ${r.domain_age_days != null ? `<br/><strong>Domain Age:</strong> ${r.domain_age_days} days` : ""}
+      </div>
+    </div>
+
+    <div class="detail-box">
+      <h4>Log Real Outcome (Conversion Loop)</h4>
+      <div class="form-row" style="margin-bottom:8px">
+        <select id="outChannel" class="select">
+          <option value="whatsapp">WhatsApp</option>
+          <option value="call">Phone Call</option>
+          <option value="email">Email</option>
+          <option value="visit">In-Person Visit</option>
+        </select>
+        <select id="outDeal" class="select">
+          <option value="OPEN">OPEN</option>
+          <option value="WON">WON</option>
+          <option value="LOST">LOST</option>
+        </select>
+      </div>
+      <div class="inline-checks" style="margin-bottom:8px">
+        <label class="checkbox-inline small"><input type="checkbox" id="outReplied" /> Replied</label>
+        <label class="checkbox-inline small"><input type="checkbox" id="outMeeting" /> Meeting Booked</label>
+      </div>
+      <div class="form-row" style="margin-bottom:8px">
+        <input id="outValue" type="number" class="input" placeholder="Deal value (INR)" />
+        <input id="outSentiment" class="input" placeholder="Sentiment (pos/neu/neg)" />
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-emerald btn-sm" onclick="logOutcome(${r.id})">+ Log Outcome</button>
+        <button class="btn btn-outline btn-sm" onclick="quickOptOut(${r.id})">Opt-Out / Suppress</button>
       </div>
     </div>
 
@@ -794,6 +841,136 @@ async function saveSettings() {
   await loadConfig();
   await loadSettings();
   toast("Settings saved locally!");
+}
+
+/* ── Outcomes, Calibration & Compliance ─────────────────────────── */
+
+async function logOutcome(leadId) {
+  const replied = document.getElementById("outReplied").checked;
+  await api("/api/outcomes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      lead_id: leadId,
+      channel: document.getElementById("outChannel").value,
+      deal_status: document.getElementById("outDeal").value,
+      replied_at: replied ? new Date().toISOString() : "",
+      meeting_booked: document.getElementById("outMeeting").checked,
+      deal_value_inr: Number(document.getElementById("outValue").value || 0),
+      reply_sentiment: document.getElementById("outSentiment").value.trim(),
+    }),
+  });
+  toast("Outcome logged!");
+  closeDrawer();
+  refreshAll();
+}
+
+async function quickOptOut(leadId) {
+  const r = state.currentDrawerLead;
+  if (!r) return;
+  await api(`/api/leads/${leadId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ opt_out: true }),
+  });
+  if (r.mobile || r.email) {
+    await api("/api/compliance/suppression", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: r.mobile || "", email: r.email || "", reason: "opt_out", source: "drawer" }),
+    });
+  }
+  toast("Added to suppression list & opted out.");
+  closeDrawer();
+  refreshAll();
+}
+
+async function loadCompliance() {
+  const [ov, outs, supps] = await Promise.all([
+    api("/api/overview"),
+    api("/api/outcomes?limit=50"),
+    api("/api/compliance/suppression"),
+  ]);
+  document.getElementById("kpiOutcomes").textContent = ov.outcomes_count || 0;
+  document.getElementById("kpiOutreachReady").textContent = ov.outreach_ready || 0;
+  document.getElementById("kpiSuppressed").textContent = ov.suppressed_count || 0;
+  const sm = ov.model_status?.school || {};
+  const bm = ov.model_status?.business || {};
+  document.getElementById("kpiSchoolModel").textContent = sm.mode || "heuristic, not calibrated";
+  document.getElementById("kpiSchoolModelMeta").textContent = sm.active_model
+    ? `AUC=${sm.active_model.roc_auc} · Brier=${sm.active_model.brier_score} (n=${sm.active_model.n_samples})`
+    : `${sm.outcomes_count || 0} / ${sm.min_required || 30} outcomes`;
+  document.getElementById("kpiBizModel").textContent = bm.mode || "heuristic, not calibrated";
+  document.getElementById("kpiBizModelMeta").textContent = bm.active_model
+    ? `AUC=${bm.active_model.roc_auc} · Brier=${bm.active_model.brier_score} (n=${bm.active_model.n_samples})`
+    : `${bm.outcomes_count || 0} / ${bm.min_required || 30} outcomes`;
+
+  document.getElementById("outcomesTbody").innerHTML = outs.map(o => `
+    <tr>
+      <td class="cell-title">${esc(o.lead_name)}<div class="cell-sub">${esc(o.city)}, ${esc(o.state)}</div></td>
+      <td>${esc(o.channel)}</td>
+      <td>${o.replied_at ? "✓" : "—"}</td>
+      <td>${o.meeting_booked ? "✓" : "—"}</td>
+      <td><span class="tag tag-unk">${esc(o.deal_status)}</span></td>
+      <td>${o.deal_value_inr ? "₹" + Number(o.deal_value_inr).toLocaleString("en-IN") : "—"}</td>
+    </tr>
+  `).join("") || `<tr><td colspan="6" class="muted" style="text-align:center;padding:20px">No outcomes logged yet. Open any lead drawer to log real outreach outcomes!</td></tr>`;
+
+  document.getElementById("suppTbody").innerHTML = supps.map(s => `
+    <tr>
+      <td>${esc(s.phone_e164 || s.email || s.domain)}</td>
+      <td><span class="tag tag-trash">${esc(s.reason)}</span></td>
+      <td><button class="btn btn-outline btn-sm" onclick="removeSuppression(${s.id})">Remove</button></td>
+    </tr>
+  `).join("") || `<tr><td colspan="3" class="muted" style="text-align:center;padding:20px">Suppression list is empty.</td></tr>`;
+}
+
+async function addSuppressionEntry() {
+  const phone = document.getElementById("suppPhone").value.trim();
+  const em = document.getElementById("suppEmail").value.trim();
+  if (!phone && !em) return toast("Enter a phone, email, or domain.");
+  const payload = { phone, reason: "opt_out", source: "manual" };
+  if (em.includes("@")) payload.email = em;
+  else if (em) payload.domain = em;
+  await api("/api/compliance/suppression", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  document.getElementById("suppPhone").value = "";
+  document.getElementById("suppEmail").value = "";
+  toast("Added to suppression list!");
+  loadCompliance();
+}
+
+async function removeSuppression(id) {
+  await api(`/api/compliance/suppression/${id}`, { method: "DELETE" });
+  toast("Removed from suppression list.");
+  loadCompliance();
+}
+
+async function uploadDndCsv() {
+  const inp = document.getElementById("dndCsvFile");
+  if (!inp.files.length) return toast("Choose a DND CSV file first.");
+  const fd = new FormData();
+  fd.append("file", inp.files[0]);
+  const res = await api("/api/compliance/import-dnd-csv", { method: "POST", body: fd });
+  toast(`Processed ${res.processed}: ${res.marked_dnd} DND, ${res.marked_clear} CLEAR.`);
+  loadCompliance();
+}
+
+async function fitModel(track) {
+  const res = await api(`/api/model/fit/${track}`, { method: "POST" });
+  const box = document.getElementById("modelFitResult");
+  box.hidden = false;
+  box.innerHTML = res.fitted
+    ? `<strong>${track} model fitted!</strong> ROC-AUC: <code>${res.roc_auc}</code> · Brier: <code>${res.brier_score}</code> (n=${res.n_samples}).`
+    : `<strong>Not fitted yet (${track}):</strong> ${esc(res.reason || res.mode)}`;
+  loadCompliance();
+}
+
+function exportOutcomesCsv() {
+  window.location.href = `${API_BASE}/api/export/outcomes-csv`;
 }
 
 /* ── Backups, Data-Only Exports & Daily Scheduler ───────────────── */

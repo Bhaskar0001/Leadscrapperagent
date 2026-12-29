@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import re
 from difflib import SequenceMatcher
+import random
+import smtplib
+import socket
+import string
 from typing import Any
 from urllib.parse import urlparse
 
@@ -12,9 +16,10 @@ import httpx
 
 try:
     import phonenumbers
-    from phonenumbers import PhoneNumberMatcher, PhoneNumberType
+    from phonenumbers import PhoneNumberMatcher, PhoneNumberType, carrier as _pn_carrier
 except Exception:
     phonenumbers = None
+    _pn_carrier = None
 
 try:
     from email_validator import EmailNotValidError, validate_email as _ev_validate
@@ -25,6 +30,11 @@ try:
     from rapidfuzz import fuzz as _rf_fuzz
 except Exception:
     _rf_fuzz = None
+
+try:
+    import jellyfish as _jellyfish
+except Exception:
+    _jellyfish = None
 
 from app.config import DISPOSABLE_EMAIL_DOMAINS, SOCIAL_OR_DIRECTORY_DOMAINS, USER_AGENT
 from app.database import get_conn, get_settings, log_agent, utc_now
@@ -88,9 +98,66 @@ _mx_cache: dict[str, tuple[bool, str]] = {}
 def _fuzzy_name_ratio(a: str, b: str) -> float:
     if not a or not b:
         return 0.0
+    if _rf_fuzz and _jellyfish:
+        return 0.5 * float(_rf_fuzz.token_sort_ratio(a, b)) + 0.5 * (_jellyfish.jaro_winkler_similarity(a, b) * 100.0)
     if _rf_fuzz:
         return float(_rf_fuzz.token_sort_ratio(a, b))
     return SequenceMatcher(None, a, b).ratio() * 100.0
+
+
+def _phonetic_key(name: str) -> str:
+    tokens = [t for t in re.sub(r"[^a-z0-9\s]", " ", (name or "").lower()).split() if len(t) >= 2][:2]
+    if not tokens:
+        return ""
+    if _jellyfish is None:
+        return tokens[0][:6]
+    return "|".join(_jellyfish.metaphone(t) for t in tokens)
+
+
+def get_phone_carrier(e164_or_raw: str) -> str:
+    if phonenumbers is None or _pn_carrier is None or not e164_or_raw:
+        return ""
+    try:
+        parsed = phonenumbers.parse(e164_or_raw, "IN")
+        return _pn_carrier.name_for_number(parsed, "en") or ""
+    except Exception:
+        return ""
+
+
+def smtp_probe_email(email: str, timeout_sec: float = 4.0) -> str:
+    """Best-effort SMTP RCPT TO probe (NO mail sent) with random-address catch-all detector.
+
+    Honest handling: many Indian residential ISPs block outbound TCP port 25.
+    When blocked/timed out, returns `UNCHECKED_PORT25` instead of fabricating valid/invalid.
+    """
+    if not email or "@" not in email:
+        return "MISSING"
+    domain = email.split("@", 1)[1].lower()
+    try:
+        mx_records = sorted(dns.resolver.resolve(domain, "MX"), key=lambda r: r.preference)
+        mx_host = str(mx_records[0].exchange).rstrip(".")
+    except Exception:
+        return "NO_MX"
+
+    try:
+        with smtplib.SMTP(mx_host, 25, timeout=timeout_sec) as server:
+            server.ehlo_or_helo_if_needed()
+            server.mail("verify@example.local")
+            # Catch-all test: probe a random non-existent mailbox first
+            rand_local = "zxqcheck" + "".join(random.choices(string.ascii_lowercase + string.digits, k=10))
+            ca_code, _ = server.rcpt(f"{rand_local}@{domain}")
+            if ca_code == 250:
+                return "UNCERTAIN_CATCHALL"
+            code, _ = server.rcpt(email)
+            if code in (250, 251):
+                return "SMTP_OK"
+            if 500 <= code < 600:
+                return "SMTP_REJECT"
+            return "UNCERTAIN"
+    except (socket.timeout, ConnectionRefusedError, OSError):
+        return "UNCHECKED_PORT25"
+    except Exception:
+        return "UNCERTAIN"
 
 
 def validate_indian_phone(raw: str) -> tuple[str, str, int, str]:
@@ -274,10 +341,11 @@ def is_dummy_name(name: str) -> bool:
     return False
 
 
-def _probe_website(client: httpx.Client, url: str, timeout_sec: float) -> tuple[str, int | None, int]:
-    """Return (status, http_code, has_ssl)."""
+def _probe_website(client: httpx.Client, url: str, timeout_sec: float) -> tuple[str, int | None, int, str]:
+    """Return (status, http_code, has_ssl, ssl_cert_error). Restores strict SSL verification!"""
     if not url:
-        return "none", None, 0
+        return "none", None, 0, ""
+    ssl_err = ""
     try:
         resp = client.get(
             url,
@@ -288,36 +356,47 @@ def _probe_website(client: httpx.Client, url: str, timeout_sec: float) -> tuple[
         final_url = str(resp.url)
         has_ssl = 1 if final_url.lower().startswith("https://") else 0
         if 200 <= resp.status_code < 400:
-            # Quick check for parked/for-sale domain
             body = resp.text[:4000].lower() if "text/html" in resp.headers.get("content-type", "").lower() else ""
             if any(k in body for k in ("domain is for sale", "buy this domain", "sedoparking", "godaddy.com/domain")):
-                return "dead", resp.status_code, has_ssl
-            return ("live" if has_ssl else "http_only"), resp.status_code, has_ssl
-        return "dead", resp.status_code, has_ssl
-    except Exception:
-        # Try http:// fallback if https failed
-        if url.lower().startswith("https://"):
-            http_url = "http://" + url[8:]
+                return "dead", resp.status_code, has_ssl, ""
+            return ("live" if has_ssl else "http_only"), resp.status_code, has_ssl, ""
+        return "dead", resp.status_code, has_ssl, ""
+    except Exception as exc:
+        msg = str(exc)
+        low_msg = msg.lower()
+        if any(k in low_msg for k in ("certificate", "ssl", "tls", "verify failed")):
+            if "expired" in low_msg:
+                ssl_err = "CERT_EXPIRED"
+            elif "self signed" in low_msg or "self-signed" in low_msg:
+                ssl_err = "SELF_SIGNED_CERT"
+            elif "hostname" in low_msg or "mismatch" in low_msg:
+                ssl_err = "HOSTNAME_MISMATCH"
+            else:
+                ssl_err = f"SSL_ERROR: {msg[:80]}"
+        # Try http:// fallback (still strictly reporting ssl_cert_error as an audit flag!)
+        target_http = "http://" + url[8:] if url.lower().startswith("https://") else url
+        if target_http != url:
             try:
                 resp = client.get(
-                    http_url,
+                    target_http,
                     headers={"User-Agent": USER_AGENT},
                     timeout=timeout_sec,
                     follow_redirects=True,
                 )
                 if 200 <= resp.status_code < 400:
-                    has_ssl = 1 if str(resp.url).lower().startswith("https://") else 0
-                    return ("live" if has_ssl else "http_only"), resp.status_code, has_ssl
-                return "dead", resp.status_code, 0
+                    has_ssl = 1 if str(resp.url).lower().startswith("https://") and not ssl_err else 0
+                    return ("live" if has_ssl else "http_only"), resp.status_code, has_ssl, ssl_err
+                return "dead", resp.status_code, 0, ssl_err
             except Exception:
-                return "dead", None, 0
-        return "dead", None, 0
+                return "dead", None, 0, ssl_err
+        return "dead", None, 0, ssl_err
 
 
 def run_validator(run_id: int | None = None, lead_ids: list[int] | None = None, force: bool = False) -> dict[str, Any]:
     """Run Agent 2: clean, validate mobiles/emails/sites, deduplicate, and classify."""
     settings = get_settings()
     check_dns = settings.get("check_dns_mx", "true").lower() == "true"
+    check_smtp = settings.get("check_smtp_probe", "true").lower() == "true"
     timeout_sec = float(settings.get("crawl_timeout_sec") or 6.0)
 
     conn = get_conn()
@@ -355,10 +434,12 @@ def run_validator(run_id: int | None = None, lead_ids: list[int] | None = None, 
         seen_mobiles: dict[str, int] = {}
         seen_domains: dict[str, int] = {}
         seen_name_city: dict[tuple[str, str], int] = {}
+        # Global phonetic blocking index: (city, phonetic_key) -> list[(norm_name, id)]
+        blocking_index: dict[tuple[str, str], list[tuple[str, int]]] = {}
 
         if not force:
             existing_rows = conn.execute(
-                "SELECT id, mobile, website, normalized_name, city FROM leads WHERE agent2_done = 1 AND is_duplicate = 0"
+                "SELECT id, mobile, website, normalized_name, phonetic_key, city FROM leads WHERE agent2_done = 1 AND is_duplicate = 0"
             ).fetchall()
             for er in existing_rows:
                 if er["mobile"]:
@@ -366,16 +447,22 @@ def run_validator(run_id: int | None = None, lead_ids: list[int] | None = None, 
                 dom = extract_domain(er["website"])
                 if dom:
                     seen_domains[dom] = er["id"]
-                if er["normalized_name"]:
-                    seen_name_city[(er["normalized_name"], (er["city"] or "").lower())] = er["id"]
+                ck = (er["city"] or "").lower()
+                nn = er["normalized_name"] or ""
+                if nn:
+                    seen_name_city[(nn, ck)] = er["id"]
+                    pk = er["phonetic_key"] or _phonetic_key(nn)
+                    blocking_index.setdefault((ck, pk), []).append((nn, er["id"]))
 
-        with httpx.Client(follow_redirects=True, verify=False) as client:
+        # STRICT SSL verification restored (verify=True — cert errors captured honestly as ssl_cert_error!)
+        with httpx.Client(follow_redirects=True, verify=True) as client:
             for row in rows:
                 stats["checked"] += 1
                 lid = row["id"]
                 name = (row["name"] or "").strip()
                 city_key = (row["city"] or "").lower().strip()
                 norm_name = (row["normalized_name"] or "").strip()
+                pkey = (row["phonetic_key"] or "") or _phonetic_key(norm_name or name)
 
                 if is_dummy_name(name):
                     conn.execute(
@@ -390,15 +477,41 @@ def run_validator(run_id: int | None = None, lead_ids: list[int] | None = None, 
                     continue
 
                 mobile, alt_phones, mob_valid, mob_reason = validate_indian_phone(row["mobile"])
+                carrier_name = get_phone_carrier(mobile) if mob_valid else ""
                 email, email_valid, email_reason = validate_email(row["email"], check_dns=check_dns)
+
+                # SMTP RCPT TO probing (no mail sent) + catch-all detector
+                smtp_status = "MISSING"
+                if row["email"]:
+                    if email_valid and check_dns and check_smtp:
+                        smtp_status = smtp_probe_email(email, timeout_sec=3.5)
+                        if smtp_status == "SMTP_REJECT":
+                            email_valid = 0
+                            email_reason = "smtp_rejected"
+                    elif email_valid:
+                        smtp_status = "MX_OK" if check_dns else "SYNTAX_OK"
+                    else:
+                        smtp_status = email_reason.upper()
+
+                # Split contact_quality scores
+                phone_score = 1.0 if mob_valid else (0.5 if mob_reason == "landline_only" else 0.0)
+                if smtp_status == "SMTP_OK":
+                    email_score = 1.0
+                elif smtp_status in ("MX_OK", "UNCHECKED_PORT25", "SYNTAX_OK") and email_valid:
+                    email_score = 0.8
+                elif smtp_status in ("UNCERTAIN_CATCHALL", "UNCERTAIN") and email_valid:
+                    email_score = 0.5
+                else:
+                    email_score = 0.0
+
                 website, dir_url = normalize_website(row["website"])
-                web_status, http_code, has_ssl = ("none", None, 0)
+                web_status, http_code, has_ssl, ssl_cert_error = ("none", None, 0, "")
                 if website:
-                    web_status, http_code, has_ssl = _probe_website(client, website, min(timeout_sec, 6.0))
+                    web_status, http_code, has_ssl, ssl_cert_error = _probe_website(client, website, min(timeout_sec, 6.0))
                     if web_status in ("live", "http_only"):
                         stats["live_sites"] += 1
 
-                # Deduplication check
+                # Global blocking dedup (mobile, domain, exact name+city, phonetic block RapidFuzz + Jaro-Winkler)
                 dup_of: int | None = None
                 mob_digits = re.sub(r"\D", "", mobile)[-10:] if mob_valid else ""
                 dom = extract_domain(website)
@@ -409,12 +522,18 @@ def run_validator(run_id: int | None = None, lead_ids: list[int] | None = None, 
                     dup_of = seen_domains[dom]
                 elif norm_name and (norm_name, city_key) in seen_name_city and seen_name_city[(norm_name, city_key)] != lid:
                     dup_of = seen_name_city[(norm_name, city_key)]
-                elif norm_name and len(norm_name) >= 5:
-                    # RapidFuzz fuzzy duplicate detection within same city
-                    for (ex_name, ex_city), ex_id in seen_name_city.items():
-                        if ex_city == city_key and ex_id != lid and _fuzzy_name_ratio(norm_name, ex_name) >= 88.0:
+                elif norm_name and len(norm_name) >= 4:
+                    # Check phonetic block in same city first (catches Hindi/English transliterations)
+                    for ex_name, ex_id in blocking_index.get((city_key, pkey), []):
+                        if ex_id != lid and _fuzzy_name_ratio(norm_name, ex_name) >= 85.0:
                             dup_of = ex_id
                             break
+                    # Fallback scan in same city for short token differences
+                    if dup_of is None:
+                        for (ex_name, ex_city), ex_id in seen_name_city.items():
+                            if ex_city == city_key and ex_id != lid and _fuzzy_name_ratio(norm_name, ex_name) >= 88.0:
+                                dup_of = ex_id
+                                break
 
                 if dup_of is not None:
                     # Enrich winner row with any contact info missing on winner
@@ -480,19 +599,19 @@ def run_validator(run_id: int | None = None, lead_ids: list[int] | None = None, 
                     seen_domains[dom] = lid
                 if norm_name:
                     seen_name_city[(norm_name, city_key)] = lid
+                    blocking_index.setdefault((city_key, pkey), []).append((norm_name, lid))
 
                 if mob_valid:
                     stats["valid_mobiles"] += 1
                 if email_valid:
                     stats["valid_emails"] += 1
 
-                # Classify quality
+                # V4 strict rule: VALID ONLY if phone passes type checks! Email alone -> PARTIAL.
                 trash_reason = ""
-                if mob_valid or email_valid:
+                if mob_valid:
                     v_status = "VALID"
                     stats["valid"] += 1
-                elif mob_reason == "landline_only" or web_status in ("live", "http_only") or (row["address"] and len(row["address"]) >= 12):
-                    # Worth keeping as PARTIAL — Agent 3 can crawl website or user can look up phone
+                elif email_valid or mob_reason == "landline_only" or web_status in ("live", "http_only") or (row["address"] and len(row["address"]) >= 12):
                     v_status = "PARTIAL"
                     stats["partial"] += 1
                 else:
@@ -504,9 +623,10 @@ def run_validator(run_id: int | None = None, lead_ids: list[int] | None = None, 
                 conn.execute(
                     """
                     UPDATE leads SET
-                        mobile=?, alt_phones=?, mobile_valid=?, mobile_reason=?, phone_type=?,
-                        email=?, email_valid=?, email_reason=?,
-                        website=?, directory_url=?, website_status=?, website_http_code=?,
+                        mobile=?, alt_phones=?, mobile_valid=?, mobile_reason=?, phone_type=?, phone_carrier=?, phone_score=?,
+                        email=?, email_valid=?, email_reason=?, email_score=?, smtp_status=?,
+                        phonetic_key=?,
+                        website=?, directory_url=?, website_status=?, website_http_code=?, ssl_cert_error=?,
                         has_website=?, has_ssl=?,
                         validation_status=?, trash_reason=?, is_duplicate=0, duplicate_of_id=NULL,
                         agent2_done=1, updated_at=?
@@ -518,13 +638,19 @@ def run_validator(run_id: int | None = None, lead_ids: list[int] | None = None, 
                         mob_valid,
                         mob_reason,
                         phone_type,
+                        carrier_name,
+                        phone_score,
                         email,
                         email_valid,
                         email_reason,
+                        email_score,
+                        smtp_status,
+                        pkey,
                         website,
                         dir_url or row["directory_url"] or "",
                         web_status,
                         http_code,
+                        ssl_cert_error,
                         1 if web_status in ("live", "http_only") else 0,
                         has_ssl,
                         v_status,

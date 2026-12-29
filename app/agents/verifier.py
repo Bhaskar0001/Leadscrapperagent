@@ -12,9 +12,10 @@ from urllib.parse import urljoin, urlparse
 import httpx
 from bs4 import BeautifulSoup
 
-from app.agents.validator import validate_email, validate_indian_phone
+from app.agents.validator import get_phone_carrier, smtp_probe_email, validate_email, validate_indian_phone
 from app.config import USER_AGENT
-from app.database import get_conn, get_settings, log_agent, utc_now
+from app.crawlers.spider import crawl_batch_with_scrapy, extract_clean_text, extract_pdf_tables_text, extract_structured_data
+from app.database import get_conn, get_settings, log_agent, record_provenance, record_signal_evidence, utc_now
 
 try:
     from playwright.sync_api import sync_playwright as _sync_playwright
@@ -105,9 +106,9 @@ RELEVANT_LINK_RE = re.compile(
 DISCLOSURE_LINK_RE = re.compile(r"(mandatory[\s_\-]*public[\s_\-]*disclosure|mandatory[\s_\-]*disclosure|appendix[\s_\-]*ix|cbse[\s_\-]*disclosure)", re.I)
 
 DECISION_MAKER_PATTERNS = [
-    (re.compile(r"(?:name\s+of\s+(?:the\s+)?)?principal(?:\s*[:\-]\s*|\s+is\s+|\s+)((?:Dr|Mr|Mrs|Ms|Shri|Smt|Prof|Fr|Sr|Rev|DR|MR|MRS|MS)\.?\s+[A-Z][A-Za-z\.]+(?:\s+[A-Z][A-Za-z\.]+){0,3})"), "Principal"),
-    (re.compile(r"((?:Dr|Mr|Mrs|Ms|Shri|Smt|Prof|DR|MR|MRS|MS)\.?\s+[A-Z][A-Za-z\.]+(?:\s+[A-Z][A-Za-z\.]+){0,3})\s*[,(\-]\s*[Pp]rincipal\b"), "Principal"),
-    (re.compile(r"(?:Director|Founder|Chairman|Chairperson|Headmaster|Headmistress|Owner|Managing\s+Director)(?:\s*[:\-]\s*|\s+)((?:Dr|Mr|Mrs|Ms|Shri|Smt|Prof|DR|MR|MRS|MS)\.?\s+[A-Z][A-Za-z\.]+(?:\s+[A-Z][A-Za-z\.]+){0,3})"), "Director / Founder"),
+    (re.compile(r"(?:[Nn]ame\s+of\s+(?:the\s+)?)?[Pp]rincipal(?:\s*[:\-]\s*|\s+is\s+|\s+)((?:Dr|Mr|Mrs|Ms|Shri|Smt|Prof|Fr|Sr|Rev|DR|MR|MRS|MS)\.?\s+[A-Z][A-Za-z\.]+(?:\s+[A-Z][A-Za-z\.]+){0,3})"), "Principal"),
+    (re.compile(r"((?:Dr|Mr|Mrs|Ms|Shri|Smt|Prof|Fr|Sr|Rev|DR|MR|MRS|MS)\.?\s+[A-Z][A-Za-z\.]+(?:\s+[A-Z][A-Za-z\.]+){0,3})\s*[,(\-]\s*[Pp]rincipal\b"), "Principal"),
+    (re.compile(r"(?:[Dd]irector|[Ff]ounder|[Cc]hairman|[Cc]hairperson|[Hh]eadmaster|[Hh]eadmistress|[Oo]wner|[Mm]anaging\s+[Dd]irector)(?:\s*[:\-]\s*|\s+)((?:Dr|Mr|Mrs|Ms|Shri|Smt|Prof|Fr|Sr|Rev|DR|MR|MRS|MS)\.?\s+[A-Z][A-Za-z\.]+(?:\s+[A-Z][A-Za-z\.]+){0,3})"), "Director / Founder"),
 ]
 
 _BAD_NAME_WORDS = {"school", "college", "cbse", "email", "phone", "address", "name", "qualification", "details", "contact", "office", "desk", "message", "sir", "madam", "india", "public", "private", "trust", "note", "founder", "learning", "principal", "director", "has", "is", "was", "are", "and", "worked", "gives"}
@@ -149,18 +150,37 @@ def _parse_disclosure_summary(text: str) -> str:
     return " | ".join(bits)
 
 
+def _whois_domain_age(url: str) -> tuple[int | None, str]:
+    """Return (age_days, iso_created_date) using python-whois (MIT)."""
+    if not url:
+        return None, ""
+    try:
+        import whois
+        from datetime import datetime, timezone
+        host = re.sub(r"^www\.", "", urlparse(url).netloc.lower().split(":")[0])
+        if not host or "." not in host:
+            return None, ""
+        w = whois.whois(host)
+        cd = w.creation_date
+        if isinstance(cd, list):
+            cd = cd[0]
+        if not cd:
+            return None, ""
+        if cd.tzinfo is None:
+            cd = cd.replace(tzinfo=timezone.utc)
+        age = max(0, (datetime.now(timezone.utc) - cd).days)
+        return int(age), cd.date().isoformat()
+    except Exception:
+        return None, ""
+
+
 def _fetch_pdf_text(client: httpx.Client, pdf_url: str, timeout_sec: float = 10.0) -> str:
-    if _PdfReader is None:
-        return ""
+    """Use pdfplumber table extractor (with pypdf fallback) for CBSE Mandatory Disclosure PDFs."""
     try:
         resp = client.get(pdf_url, headers={"User-Agent": USER_AGENT}, timeout=timeout_sec, follow_redirects=True)
         if resp.status_code != 200 or len(resp.content) > 2_500_000:
             return ""
-        reader = _PdfReader(io.BytesIO(resp.content))
-        parts = []
-        for page in reader.pages[:6]:
-            parts.append(page.extract_text() or "")
-        return "\n".join(parts)[:30000]
+        return extract_pdf_tables_text(resp.content)
     except Exception:
         return ""
 
@@ -341,6 +361,9 @@ def _fetch_and_extract_site(
         "js_rendered_used": False,
         "disclosure_url": "",
         "disclosure_text": "",
+        "ssl_cert_error": "",
+        "structured_data": {},
+        "source_url_used": "",
     }
     if not url:
         return result
@@ -374,9 +397,15 @@ def _fetch_and_extract_site(
 
             if len(visited) == 1:
                 result["load_ms"] = elapsed_ms
+                result["source_url_used"] = str(resp.url)
                 result["tech_stack"] = _detect_tech_stack(html, dict(resp.headers))
                 result["has_mobile_meta"] = bool(soup.find("meta", attrs={"name": re.compile("viewport", re.I)}))
                 result["has_form"] = bool(soup.find("form"))
+                result["structured_data"] = extract_structured_data(html, str(resp.url))
+                for sp in result["structured_data"].get("phones", []):
+                    result["phones"].append(sp)
+                for se in result["structured_data"].get("emails", []):
+                    result["emails"].append(se)
 
                 # Detect JS-only SPA shell & use Playwright fallback if installed!
                 plain_preview = soup.get_text(" ", strip=True)
@@ -417,17 +446,21 @@ def _fetch_and_extract_site(
                         if urlparse(full).netloc.lower() == base_host and full not in visited and full not in to_visit:
                             to_visit.append(full)
 
-            # Remove script/style noise for text analysis
+            # Use trafilatura clean main-text extraction + raw text fallback
+            clean_txt = extract_clean_text(html)
             for tag in soup(["script", "style", "noscript"]):
                 tag.decompose()
-            text = soup.get_text(" ", strip=True)
+            text = clean_txt if len(clean_txt) > 100 else soup.get_text(" ", strip=True)
             result["text"] += " " + text[:40000]
             if result["disclosure_url"] and current == result["disclosure_url"]:
                 result["disclosure_text"] += " " + text[:30000]
             result["phones"].extend(PHONE_TEXT_RE.findall(text[:30000]))
             result["emails"].extend(EMAIL_TEXT_RE.findall(text[:30000]))
             result["pages_scanned"] += 1
-        except Exception:
+        except Exception as exc:
+            err_msg = str(exc)
+            if any(k in err_msg.lower() for k in ("certificate", "ssl", "tls", "verify failed")):
+                result["ssl_cert_error"] = err_msg[:120]
             continue
 
     return result
@@ -603,7 +636,10 @@ def run_verifier(run_id: int | None = None, lead_ids: list[int] | None = None, f
     """Run Agent 3: crawl live websites, backfill missing contacts, detect gaps & generate tailored pitches."""
     settings = get_settings()
     do_crawl = settings.get("crawl_websites", "true").lower() == "true"
+    use_scrapy = settings.get("use_scrapy_crawler", "true").lower() == "true"
+    use_whois = settings.get("use_whois_lookup", "true").lower() == "true"
     check_dns = settings.get("check_dns_mx", "true").lower() == "true"
+    check_smtp = settings.get("check_smtp_probe", "true").lower() == "true"
     timeout_sec = float(settings.get("crawl_timeout_sec") or 8.0)
 
     conn = get_conn()
@@ -665,32 +701,79 @@ def run_verifier(run_id: int | None = None, lead_ids: list[int] | None = None, f
             disc_summary = row_dict.get("disclosure_summary") or ""
             dm_name = row_dict.get("decision_maker_name") or ""
             dm_role = row_dict.get("decision_maker_role") or ""
+            ssl_cert_error = row_dict.get("ssl_cert_error") or ""
+            structured_data: dict[str, Any] = {}
+            evidence_url = ""
+            dom_age_days = row_dict.get("domain_age_days")
+            dom_created_at = row_dict.get("domain_created_at") or ""
 
             if do_crawl and website and web_status in ("live", "http_only"):
-                with httpx.Client(follow_redirects=True, verify=False) as local_client:
-                    crawled = _fetch_and_extract_site(local_client, website, timeout_sec=timeout_sec)
-                site_text = crawled["text"]
-                has_mobile_meta = crawled["has_mobile_meta"]
-                if crawled["disclosure_url"]:
-                    disc_url = crawled["disclosure_url"]
-                    parsed_disc = _parse_disclosure_summary(crawled["disclosure_text"] or site_text)
-                    if parsed_disc:
-                        disc_summary = parsed_disc
-                if not dm_name:
-                    dm_name, dm_role = _extract_decision_maker(crawled["disclosure_text"] + " " + site_text)
-                if crawled["pages_scanned"] > 0:
+                # Pre-fetched via Scrapy batch spider (robots.txt + AutoThrottle + per-domain=1) if available!
+                sc_data = scrapy_results.get(str(row_dict["id"]))
+                if sc_data and sc_data.get("pages"):
                     crawled_hit = True
-                    tech_stack_str = ", ".join(crawled["tech_stack"]) if crawled["tech_stack"] else "Custom HTML"
-                    audit_bits = [
-                        "HTTPS OK" if web_status == "live" else "NO SSL (HTTP)",
-                        "Mobile OK" if crawled["has_mobile_meta"] else "NOT Mobile-Friendly",
-                        f"{crawled['load_ms']}ms" if crawled["load_ms"] else "",
-                        "Form OK" if crawled["has_form"] else "No Form",
-                        "WA Button" if crawled["whatsapp"] else "No WA Button",
-                        "JS-Rendered" if crawled["js_rendered_used"] else "",
-                    ]
-                    site_audit_str = " | ".join(b for b in audit_bits if b)
-                if crawled["whatsapp"]:
+                    pages = sc_data["pages"]
+                    evidence_url = pages[0].get("url") or website
+                    site_text = " ".join(p.get("text") or "" for p in pages)
+                    structured_data = sc_data.get("structured") or {}
+                    disc_pages = [p for p in pages if p.get("is_disclosure")]
+                    if disc_pages:
+                        disc_url = disc_pages[0].get("url") or disc_url
+                        parsed_disc = _parse_disclosure_summary(" ".join(p.get("text") or "" for p in disc_pages))
+                        if parsed_disc:
+                            disc_summary = parsed_disc
+                    if sc_data.get("ssl_error") and not ssl_cert_error:
+                        ssl_cert_error = sc_data["ssl_error"]
+                    raw_head = sc_data.get("raw_head_html") or ""
+                    tech_stack_str = ", ".join(_detect_tech_stack(raw_head, {})) or "Custom HTML"
+                    has_mobile_meta = "viewport" in raw_head.lower()
+                    site_audit_str = " | ".join(
+                        b for b in [
+                            "HTTPS OK" if web_status == "live" and not ssl_cert_error else f"SSL Issue ({ssl_cert_error or 'HTTP'})",
+                            "Mobile OK" if has_mobile_meta else "NOT Mobile-Friendly",
+                            "Scrapy+robots.txt",
+                        ] if b
+                    )
+                    extracted_phones = list(structured_data.get("phones") or []) + PHONE_TEXT_RE.findall(site_text[:30000])
+                    extracted_emails = list(structured_data.get("emails") or []) + EMAIL_TEXT_RE.findall(site_text[:30000])
+                    crawled = {"phones": extracted_phones, "emails": extracted_emails, "whatsapp": 1 if "wa.me/" in raw_head.lower() else 0, "disclosure_text": " ".join(p.get("text") or "" for p in disc_pages)}
+                else:
+                    # Fallback direct crawl WITH STRICT SSL (verify=True)
+                    with httpx.Client(follow_redirects=True, verify=True) as local_client:
+                        crawled = _fetch_and_extract_site(local_client, website, timeout_sec=timeout_sec)
+                    site_text = crawled["text"]
+                    has_mobile_meta = crawled["has_mobile_meta"]
+                    structured_data = crawled.get("structured_data") or {}
+                    evidence_url = crawled.get("source_url_used") or website
+                    if crawled.get("ssl_cert_error") and not ssl_cert_error:
+                        ssl_cert_error = crawled["ssl_cert_error"]
+                    if crawled["disclosure_url"]:
+                        disc_url = crawled["disclosure_url"]
+                        parsed_disc = _parse_disclosure_summary(crawled["disclosure_text"] or site_text)
+                        if parsed_disc:
+                            disc_summary = parsed_disc
+                    if crawled["pages_scanned"] > 0:
+                        crawled_hit = True
+                        tech_stack_str = ", ".join(crawled["tech_stack"]) if crawled["tech_stack"] else "Custom HTML"
+                        audit_bits = [
+                            "HTTPS OK" if web_status == "live" and not ssl_cert_error else f"SSL Issue ({ssl_cert_error or 'HTTP'})",
+                            "Mobile OK" if crawled["has_mobile_meta"] else "NOT Mobile-Friendly",
+                            f"{crawled['load_ms']}ms" if crawled["load_ms"] else "",
+                            "Form OK" if crawled["has_form"] else "No Form",
+                            "WA Button" if crawled["whatsapp"] else "No WA Button",
+                            "JS-Rendered" if crawled["js_rendered_used"] else "",
+                        ]
+                        site_audit_str = " | ".join(b for b in audit_bits if b)
+
+                if use_whois and dom_age_days is None:
+                    dom_age_days, dom_created_at = _whois_domain_age(website)
+
+                if not dm_name:
+                    dm_name, dm_role = _extract_decision_maker(crawled.get("disclosure_text", "") + " " + site_text)
+                if not dm_name and structured_data.get("names"):
+                    dm_name = structured_data["names"][0]
+                    dm_role = "Schema Contact"
+                if crawled.get("whatsapp"):
                     whatsapp = 1
 
                 if not mob_valid and crawled["phones"]:
@@ -753,33 +836,67 @@ def run_verifier(run_id: int | None = None, lead_ids: list[int] | None = None, f
                 has_mobile_meta=has_mobile_meta,
             )
 
+            # V4 strict rule: VALID only if phone passes type check (email-only stays PARTIAL)
             v_status = row_dict["validation_status"]
-            if v_status == "PARTIAL" and (mob_valid or email_valid):
+            if mob_valid:
                 v_status = "VALID"
+            elif v_status == "VALID":
+                v_status = "PARTIAL"
+
+            # Honest tri-state signals: YES / NO only when a real page URL was crawled! Else UNKNOWN.
+            def _tri(flag_val: int) -> str:
+                if not crawled_hit or not evidence_url:
+                    return "UNKNOWN"
+                return "YES" if flag_val else "NO"
+
+            tri_signals = {
+                "computer_lab": _tri(flags["has_computer_lab"]),
+                "science_lab": _tri(flags["has_science_lab"]),
+                "robotics_lab": _tri(flags["has_robotics_lab"]),
+                "coding_curriculum": _tri(flags["has_curriculum_coding"]),
+                "smart_class": _tri(flags["has_smart_class"]),
+                "erp_software": _tri(flags["has_erp_software"]),
+                "lms_online": _tri(flags["has_lms_online"]),
+                "attendance_system": _tri(flags["has_attendance_system"]),
+            }
 
             phone_type = "MOBILE" if mob_valid else ("LANDLINE" if mob_reason == "landline_only" else ("INVALID" if mobile else "MISSING"))
+            phone_score = 1.0 if mob_valid else (0.5 if mob_reason == "landline_only" else 0.0)
+            email_score = float(row_dict.get("email_score") or (0.8 if email_valid else 0.0))
+            smtp_status = row_dict.get("smtp_status") or ("MX_OK" if email_valid else "MISSING")
+            carrier_name = get_phone_carrier(mobile) if mob_valid and not (row_dict.get("phone_carrier") or "") else (row_dict.get("phone_carrier") or "")
 
             return {
                 "id": row_dict["id"],
                 "track": row_dict["track"],
                 "category": row_dict["category"],
                 "crawled_hit": crawled_hit,
+                "evidence_url": evidence_url,
                 "phone_rescued": phone_rescued,
                 "email_rescued": email_rescued,
                 "mobile": mobile,
                 "mob_valid": mob_valid,
                 "mob_reason": mob_reason,
                 "phone_type": phone_type,
+                "phone_carrier": carrier_name,
+                "phone_score": phone_score,
                 "email": email,
                 "email_valid": email_valid,
                 "email_reason": email_reason,
+                "email_score": email_score,
+                "smtp_status": smtp_status,
                 "whatsapp": whatsapp,
                 "board": board,
                 "flags": flags,
+                "tri_signals": tri_signals,
                 "summary": summary,
                 "pitch": pitch,
                 "tech_stack": tech_stack_str,
                 "site_audit": site_audit_str,
+                "ssl_cert_error": ssl_cert_error,
+                "dom_age_days": dom_age_days,
+                "dom_created_at": dom_created_at,
+                "structured_data": structured_data,
                 "wa_opener": wa_opener,
                 "email_subject": email_subj,
                 "email_draft": email_body,
@@ -791,6 +908,17 @@ def run_verifier(run_id: int | None = None, lead_ids: list[int] | None = None, f
             }
 
         row_dicts = [dict(r) for r in rows]
+        scrapy_results: dict[str, dict[str, Any]] = {}
+        if do_crawl and use_scrapy:
+            sc_targets = [
+                {"id": rd["id"], "url": rd["website"]}
+                for rd in row_dicts
+                if (rd.get("website") or "") and rd.get("website_status") in ("live", "http_only")
+            ]
+            if sc_targets:
+                log_agent(run_id, "verifier", f"Running polite Scrapy spider (robots.txt=ON, AutoThrottle=ON, per-domain=1) on {len(sc_targets)} site(s)...")
+                scrapy_results = crawl_batch_with_scrapy(sc_targets, timeout_sec=min(120, max(45, len(sc_targets) * 4)))
+
         with ThreadPoolExecutor(max_workers=4) as ex:
             futures = [ex.submit(_process_one, rd) for rd in row_dicts]
             for fut in as_completed(futures):
@@ -802,24 +930,29 @@ def run_verifier(run_id: int | None = None, lead_ids: list[int] | None = None, f
                 if res["email_rescued"]:
                     stats["emails_backfilled"] += 1
                 if res["track"] == "school":
-                    if not res["flags"]["has_robotics_lab"]:
+                    if res["tri_signals"]["robotics_lab"] == "NO":
                         stats["schools_missing_robotics"] += 1
-                    if not res["flags"]["has_erp_software"]:
+                    if res["tri_signals"]["erp_software"] == "NO":
                         stats["schools_missing_erp"] += 1
-                elif res["category"] == "coaching" and not res["flags"]["has_lms_online"]:
+                elif res["category"] == "coaching" and res["tri_signals"]["lms_online"] == "NO":
                     stats["offline_coaching"] += 1
 
+                import json as _json
                 conn.execute(
                     """
                     UPDATE leads SET
-                        mobile=?, mobile_valid=?, mobile_reason=?, phone_type=?,
-                        email=?, email_valid=?, email_reason=?,
+                        mobile=?, mobile_valid=?, mobile_reason=?, phone_type=?, phone_carrier=?, phone_score=?,
+                        email=?, email_valid=?, email_reason=?, email_score=?, smtp_status=?,
                         has_whatsapp_link=?, board_type=?,
                         has_computer_lab=?, has_science_lab=?, has_robotics_lab=?,
                         has_curriculum_coding=?, has_smart_class=?, has_erp_software=?,
                         has_lms_online=?, has_attendance_system=?,
+                        sig_computer_lab=?, sig_science_lab=?, sig_robotics_lab=?,
+                        sig_coding_curriculum=?, sig_smart_class=?, sig_erp_software=?,
+                        sig_lms_online=?, sig_attendance_system=?,
                         lab_software_summary=?, pitch_summary=?,
-                        tech_stack=?, site_audit_summary=?,
+                        tech_stack=?, site_audit_summary=?, ssl_cert_error=?,
+                        domain_age_days=?, domain_created_at=?, structured_data_json=?,
                         whatsapp_opener=?, email_subject=?, email_draft=?,
                         decision_maker_name=?, decision_maker_role=?,
                         disclosure_url=?, disclosure_summary=?,
@@ -831,9 +964,13 @@ def run_verifier(run_id: int | None = None, lead_ids: list[int] | None = None, f
                         res["mob_valid"],
                         res["mob_reason"],
                         res["phone_type"],
+                        res["phone_carrier"],
+                        res["phone_score"],
                         res["email"],
                         res["email_valid"],
                         res["email_reason"],
+                        res["email_score"],
+                        res["smtp_status"],
                         res["whatsapp"],
                         res["board"],
                         res["flags"]["has_computer_lab"],
@@ -844,10 +981,22 @@ def run_verifier(run_id: int | None = None, lead_ids: list[int] | None = None, f
                         res["flags"]["has_erp_software"],
                         res["flags"]["has_lms_online"],
                         res["flags"]["has_attendance_system"],
+                        res["tri_signals"]["computer_lab"],
+                        res["tri_signals"]["science_lab"],
+                        res["tri_signals"]["robotics_lab"],
+                        res["tri_signals"]["coding_curriculum"],
+                        res["tri_signals"]["smart_class"],
+                        res["tri_signals"]["erp_software"],
+                        res["tri_signals"]["lms_online"],
+                        res["tri_signals"]["attendance_system"],
                         res["summary"],
                         res["pitch"],
                         res["tech_stack"],
                         res["site_audit"],
+                        res["ssl_cert_error"],
+                        res["dom_age_days"],
+                        res["dom_created_at"],
+                        _json.dumps(res["structured_data"], ensure_ascii=False)[:3000],
                         res["wa_opener"],
                         res["email_subject"],
                         res["email_draft"],
@@ -860,6 +1009,19 @@ def run_verifier(run_id: int | None = None, lead_ids: list[int] | None = None, f
                         res["id"],
                     ),
                 )
+                # Write signal_evidence rows (enforces confirmed-NO URL invariant!)
+                for sname, sval in res["tri_signals"].items():
+                    if sval in ("YES", "NO") and res["evidence_url"]:
+                        record_signal_evidence(conn, res["id"], sname, sval, res["evidence_url"], res["summary"][:200])
+                # Write per-field provenance
+                if res["phone_rescued"]:
+                    record_provenance(conn, res["id"], "mobile", res["mobile"], "crawl", 0.85, res["evidence_url"])
+                if res["email_rescued"]:
+                    record_provenance(conn, res["id"], "email", res["email"], "crawl", 0.85, res["evidence_url"])
+                if res["dm_name"]:
+                    record_provenance(conn, res["id"], "decision_maker", res["dm_name"], "pdf_or_crawl", 0.78, res["disc_url"] or res["evidence_url"])
+                if res["dom_age_days"] is not None:
+                    record_provenance(conn, res["id"], "domain_age_days", str(res["dom_age_days"]), "whois", 0.9, res["evidence_url"])
                 stats["verified"] += 1
                 if stats["verified"] % 15 == 0:
                     conn.commit()

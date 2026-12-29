@@ -27,7 +27,43 @@ from app.config import (
     TARGET_STATES,
     USER_AGENT,
 )
-from app.database import get_conn, get_settings, log_agent, utc_now
+from app.database import get_conn, get_settings, log_agent, record_provenance, utc_now
+
+try:
+    import jellyfish as _jellyfish
+except Exception:
+    _jellyfish = None
+
+
+def compute_phonetic_key(name: str) -> str:
+    norm = normalize_name(name)
+    if not norm:
+        return ""
+    if _jellyfish is None:
+        return norm[:8]
+    # Metaphone of first 2 significant tokens handles Hindi/English transliterations
+    tokens = [t for t in norm.split() if len(t) >= 2][:2]
+    return "|".join(_jellyfish.metaphone(t) for t in tokens)
+
+
+def geocode_address_nominatim(address: str, city: str, state_code: str) -> tuple[float | None, float | None, str]:
+    """Rate-limited (1 req/s) Nominatim geocoder via geopy (MIT)."""
+    try:
+        from geopy.geocoders import Nominatim
+        from geopy.extra.rate_limiter import RateLimiter
+    except Exception:
+        return None, None, ""
+    try:
+        geo = Nominatim(user_agent="LeadEngineOS/4.0 (local research tool)", timeout=8)
+        geocode = RateLimiter(geo.geocode, min_delay_seconds=1.1, swallow_exceptions=True)
+        state_name = TARGET_STATES.get(state_code, {}).get("name", state_code)
+        q = ", ".join(p for p in [address, city, state_name, "India"] if p)
+        loc = geocode(q)
+        if loc:
+            return float(loc.latitude), float(loc.longitude), "nominatim"
+    except Exception:
+        pass
+    return None, None, ""
 
 try:
     from rapidfuzz import fuzz as _rf_fuzz
@@ -237,14 +273,16 @@ def _insert_lead(conn, lead: dict[str, Any]) -> bool:
         if existing:
             return False
     now = utc_now()
-    conn.execute(
+    norm_nm = normalize_name(lead["name"])
+    pkey = compute_phonetic_key(lead["name"])
+    cur = conn.execute(
         """
         INSERT INTO leads (
-            run_id, track, category, state, city, name, normalized_name,
+            run_id, track, category, state, city, name, normalized_name, phonetic_key,
             mobile, alt_phones, email, address, details, lat, lon,
             website, source, external_id, board_type,
             validation_status, agent1_done, raw_json, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 1, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 1, ?, ?, ?)
         """,
         (
             lead.get("run_id"),
@@ -253,7 +291,8 @@ def _insert_lead(conn, lead: dict[str, Any]) -> bool:
             lead["state"],
             lead["city"],
             lead["name"][:220],
-            normalize_name(lead["name"]),
+            norm_nm,
+            pkey,
             lead.get("mobile", ""),
             lead.get("alt_phones", ""),
             lead.get("email", ""),
@@ -270,6 +309,18 @@ def _insert_lead(conn, lead: dict[str, Any]) -> bool:
             now,
         ),
     )
+    lid = int(cur.lastrowid)
+    src = lead["source"]
+    base_conf = {"google_places": 0.9, "osm": 0.72, "cbse_udise_csv": 0.88, "csv_upload": 0.65, "manual": 0.8}.get(src, 0.6)
+    record_provenance(conn, lid, "name", lead["name"], src, base_conf)
+    if lead.get("mobile"):
+        record_provenance(conn, lid, "mobile", lead["mobile"], src, base_conf)
+    if lead.get("email"):
+        record_provenance(conn, lid, "email", lead["email"], src, base_conf)
+    if lead.get("website"):
+        record_provenance(conn, lid, "website", lead["website"], src, base_conf)
+    if lead.get("address"):
+        record_provenance(conn, lid, "address", lead["address"], src, base_conf)
     return True
 
 

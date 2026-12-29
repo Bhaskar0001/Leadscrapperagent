@@ -117,12 +117,49 @@ def _rule_based_summary(d: dict[str, Any]) -> tuple[str, str]:
     return tier, summary
 
 
+def _call_ollama(model: str, prompt: str) -> dict[str, Any]:
+    """Call local offline Ollama server (MIT). Returns dict or raises cleanly when unavailable."""
+    import ollama
+    resp = ollama.chat(
+        model=model,
+        format="json",
+        messages=[
+            {"role": "system", "content": "You are a sharp Indian B2B sales analyst. Respond ONLY with valid JSON."},
+            {"role": "user", "content": prompt},
+        ],
+        options={"temperature": 0.2},
+    )
+    content = resp["message"]["content"] if isinstance(resp, dict) else resp.message.content
+    return _extract_json_block(content)
+
+
+def _ollama_available(model: str) -> bool:
+    try:
+        r = httpx.get("http://127.0.0.1:11434/api/tags", timeout=1.5)
+        if r.status_code != 200:
+            return False
+        models = [m.get("name", "") for m in r.json().get("models", [])]
+        return any(model in mn or mn.startswith(model.split(":")[0]) for mn in models)
+    except Exception:
+        return False
+
+
 def run_analyst(run_id: int | None = None, lead_ids: list[int] | None = None, limit: int = 40) -> dict[str, Any]:
-    """Run Agent 5: Free Gemini/Groq analysis with deterministic fallback when no LLM key is set."""
+    """Run Agent 5: Ollama (default offline local LLM) -> Gemini/Groq fallback -> deterministic fallback."""
     settings = get_settings()
+    ollama_on = settings.get("ollama_enabled", "true").lower() == "true"
+    ollama_model = (settings.get("ollama_model") or "qwen2.5:1.5b").strip()
     gemini_key = (settings.get("gemini_api_key") or "").strip()
     groq_key = (settings.get("groq_api_key") or "").strip()
-    provider = "gemini" if gemini_key else ("groq" if groq_key else "rule_engine")
+
+    if ollama_on and _ollama_available(ollama_model):
+        provider = "ollama"
+    elif gemini_key:
+        provider = "gemini"
+    elif groq_key:
+        provider = "groq"
+    else:
+        provider = "rule_engine"
 
     conn = get_conn()
     stats = {"analyzed": 0, "llm_calls": 0, "provider": provider, "errors": 0}
@@ -192,7 +229,12 @@ Lead JSON:
     "lab_software_summary": d.get("lab_software_summary"),
 }, ensure_ascii=False)}"""
             try:
-                res = _call_gemini(gemini_key, prompt) if provider == "gemini" else _call_groq(groq_key, prompt)
+                if provider == "ollama":
+                    res = _call_ollama(ollama_model, prompt)
+                elif provider == "gemini":
+                    res = _call_gemini(gemini_key, prompt)
+                else:
+                    res = _call_groq(groq_key, prompt)
                 stats["llm_calls"] += 1
                 conn.execute(
                     """

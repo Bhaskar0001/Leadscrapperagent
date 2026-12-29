@@ -263,6 +263,13 @@ DISPOSABLE_EMAIL_DOMAINS = {
     "wixpress.com",
 }
 
+# Sync community disposable-email-domains list (MIT) automatically when installed
+try:
+    from disposable_email_domains import blocklist as _COMMUNITY_DISPOSABLE
+    DISPOSABLE_EMAIL_DOMAINS = set(DISPOSABLE_EMAIL_DOMAINS) | set(_COMMUNITY_DISPOSABLE)
+except Exception:
+    pass
+
 USER_AGENT = (
     "LeadEngineOS/1.0 (+local open-source business research tool; polite crawl rate)"
 )
