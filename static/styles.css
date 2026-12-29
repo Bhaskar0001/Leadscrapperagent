@@ -191,6 +191,7 @@ html, body {
   box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
 }
 .form-group { margin-bottom: 14px; }
+.form-group .input, .form-group .select { width: 100%; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .label { display: block; font-size: 12px; font-weight: 600; color: var(--text-soft); margin-bottom: 6px; }
 .checkbox-inline { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; font-size: 13px; color: var(--text-soft); }
